@@ -1,0 +1,33 @@
+# Environment & secrets
+.env
+.env.local
+backend/.env
+frontend/.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+backend/.venv/
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+frontend/build/
+*.tsbuildinfo
+frontend/next-env.d.ts
+
+# Local editor / tooling files
+AGENTS.md
+.vscode/
+.idea/
+docs/internal/
+notes/

@@ -1,0 +1,425 @@
+"use client";
+
+import React, { useState } from "react";
+import {
+  Camera,
+  CheckCircle2,
+  FileText,
+  MapPin,
+  PlusCircle,
+  Quote,
+  Sliders,
+  Sparkles,
+  Upload,
+} from "lucide-react";
+import type {
+  AnalysisReport,
+  Claim,
+  ExtractStatementResponse,
+  ForensicCase,
+} from "@/lib/types";
+import { extractStatementApi, formatCaseTime } from "@/lib/api";
+
+interface WitnessDrawerProps {
+  caseData: ForensicCase;
+  report: AnalysisReport | null;
+  onUpdateClaim: (claimId: string, patch: Partial<Claim>) => void;
+  onAddExtracted: (res: ExtractStatementResponse) => void;
+  pinMoveClaimId: string | null;
+  onStartPinMove: (claimId: string) => void;
+  onJumpToTime: (t: number) => void;
+}
+
+function renderHighlightedText(raw: string, quote: string): React.ReactNode {
+  if (!quote) return raw;
+  const idx = raw.toLowerCase().indexOf(quote.toLowerCase());
+  if (idx === -1) return raw;
+  const before = raw.slice(0, idx);
+  const match = raw.slice(idx, idx + quote.length);
+  const after = raw.slice(idx + quote.length);
+  return (
+    <>
+      {before}
+      <mark className="rounded bg-cyan-500/25 px-0.5 text-cyan-100 underline decoration-cyan-400/70 underline-offset-2">
+        {match}
+      </mark>
+      {after}
+    </>
+  );
+}
+
+export default function WitnessDrawer({
+  caseData,
+  report,
+  onUpdateClaim,
+  onAddExtracted,
+  pinMoveClaimId,
+  onStartPinMove,
+  onJumpToTime,
+}: WitnessDrawerProps) {
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [authorName, setAuthorName] = useState("Live Judge Witness");
+  const [sourceType, setSourceType] = useState<
+    "witness" | "suspect" | "sensor"
+  >("witness");
+  const [statementText, setStatementText] = useState("");
+  const [provider, setProvider] = useState<
+    "auto" | "openai" | "deepseek" | "offline"
+  >("auto");
+  const [imageBase64, setImageBase64] = useState<string | null>(null);
+  const [imageName, setImageName] = useState<string | null>(null);
+  const [extracting, setExtracting] = useState(false);
+  const [lastMeta, setLastMeta] = useState<{
+    provider: string;
+    model: string;
+    cost: number;
+    latency: number;
+    count: number;
+    notes: string[];
+  } | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const mcsSet = new Set(report?.maxsat.minimal_correction_set || []);
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImageName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setImageBase64(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleExtract = async () => {
+    if (!statementText.trim() && !imageBase64) return;
+    setExtracting(true);
+    setErrMsg(null);
+    try {
+      const res = await extractStatementApi({
+        caseData,
+        authorName: authorName.trim() || "New Witness",
+        sourceType,
+        statementText,
+        imageBase64,
+        preferredProvider: provider,
+      });
+      setLastMeta({
+        provider: res.provider_used,
+        model: res.model_used,
+        cost: res.estimated_cost_usd,
+        latency: res.latency_ms,
+        count: res.extracted_claims.length,
+        notes: res.ambiguity_notes,
+      });
+      onAddExtracted(res);
+      setStatementText("");
+      setImageBase64(null);
+      setImageName(null);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : "Extraction failed");
+    } finally {
+      setExtracting(false);
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-800/90 bg-slate-950/90">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2.5">
+        <div className="flex items-center gap-2">
+          <FileText className="h-4 w-4 text-cyan-400" />
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+            Evidence &amp; Claims ({caseData.claims.length})
+          </h2>
+        </div>
+        <button
+          onClick={() => setComposerOpen((v) => !v)}
+          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+            composerOpen
+              ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
+              : "border-cyan-500/50 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
+          }`}
+        >
+          <PlusCircle className="h-3.5 w-3.5" />
+          Add Live Witness
+        </button>
+      </div>
+
+      {/* Live Neuro-Symbolic Statement Composer */}
+      {composerOpen && (
+        <div className="border-b border-slate-800 bg-slate-900/75 p-3 text-xs">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 font-semibold text-cyan-300">
+              <Sparkles className="h-3.5 w-3.5" />
+              Neuro-Symbolic Live Statement Extractor
+            </span>
+            <select
+              value={provider}
+              onChange={(e) =>
+                setProvider(
+                  e.target.value as "auto" | "openai" | "deepseek" | "offline"
+                )
+              }
+              className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+            >
+              <option value="auto">Auto (gpt-6-luna → DeepSeek → Offline)</option>
+              <option value="openai">OpenAI gpt-6-luna (Vision+JSON)</option>
+              <option value="deepseek">DeepSeek Flash</option>
+              <option value="offline">Offline Deterministic ($0)</option>
+            </select>
+          </div>
+
+          <div className="mb-2 grid grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={authorName}
+              onChange={(e) => setAuthorName(e.target.value)}
+              placeholder="Witness Name"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+            />
+            <select
+              value={sourceType}
+              onChange={(e) =>
+                setSourceType(e.target.value as "witness" | "suspect" | "sensor")
+              }
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+            >
+              <option value="witness">Eyewitness</option>
+              <option value="suspect">Suspect Alibi</option>
+              <option value="sensor">Hard Sensor / GPS</option>
+            </select>
+          </div>
+
+          <textarea
+            rows={3}
+            value={statementText}
+            onChange={(e) => setStatementText(e.target.value)}
+            placeholder="Type a plain-English witness statement mentioning landmarks & times..."
+            className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+          />
+
+          {/* 1-Click Sample Prompts */}
+          {caseData.suggested_live_prompts.length > 0 && (
+            <div className="mb-2 space-y-1">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
+                1-Click Live Test Statements:
+              </div>
+              {caseData.suggested_live_prompts.map((p, i) => (
+                <button
+                  key={i}
+                  onClick={() => setStatementText(p)}
+                  className="block w-full truncate rounded border border-slate-800 bg-slate-950/80 px-2 py-1 text-left text-[11px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
+                >
+                  &ldquo;{p}&rdquo;
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Optional Vision Photo Upload (gpt-6-luna) + Submit */}
+          <div className="flex items-center justify-between gap-2">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-300 hover:border-cyan-500/50">
+              {imageName ? (
+                <Camera className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Upload className="h-3.5 w-3.5 text-slate-400" />
+              )}
+              <span className="max-w-[130px] truncate">
+                {imageName ? imageName : "Note Photo (Vision)"}
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+            </label>
+
+            <button
+              onClick={handleExtract}
+              disabled={extracting || (!statementText.trim() && !imageBase64)}
+              className="rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow-[0_0_12px_rgba(6,182,212,0.35)] transition hover:bg-cyan-400 disabled:opacity-45"
+            >
+              {extracting ? "Extracting & Solving..." : "Extract & Verify"}
+            </button>
+          </div>
+
+          {errMsg && (
+            <div className="mt-2 rounded border border-rose-500/50 bg-rose-950/60 px-2 py-1 text-[11px] text-rose-200">
+              {errMsg}
+            </div>
+          )}
+
+          {lastMeta && (
+            <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-2 font-mono text-[10px] text-emerald-200">
+              <div>
+                Extracted {lastMeta.count} claim(s) via{" "}
+                <strong>{lastMeta.model}</strong> ({lastMeta.latency}ms · $
+                {lastMeta.cost.toFixed(5)})
+              </div>
+              {lastMeta.notes.map((n, idx) => (
+                <div key={idx} className="mt-0.5 text-amber-300">
+                  ⚠ {n}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Scrollable Witness & Claim Cards */}
+      <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+        {caseData.claims.map((claim) => {
+          const doc = caseData.documents.find((d) => d.id === claim.source_id);
+          const isContradicted = mcsSet.has(claim.id);
+          const isPinMoving = pinMoveClaimId === claim.id;
+
+          return (
+            <div
+              key={claim.id}
+              className={`rounded-xl border p-3 text-xs transition ${
+                !claim.enabled
+                  ? "border-slate-800/60 bg-slate-900/30 opacity-55"
+                  : isContradicted
+                  ? "border-rose-500/55 bg-rose-950/20"
+                  : "border-slate-800 bg-slate-900/65"
+              }`}
+            >
+              {/* Card Top Row */}
+              <div className="mb-1.5 flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-300">
+                      {claim.id}
+                    </span>
+                    <span className="font-semibold text-slate-100">
+                      {claim.source_name}
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-mono text-[9px] uppercase ${
+                        claim.is_hard_evidence
+                          ? "bg-indigo-500/20 text-indigo-300"
+                          : claim.source_type === "suspect"
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "bg-slate-800 text-slate-400"
+                      }`}
+                    >
+                      {claim.source_type}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    {claim.claim_type === "observation"
+                      ? "3D Optical Sightline"
+                      : "Spatio-Temporal Presence"}{" "}
+                    ·{" "}
+                    <button
+                      onClick={() => onJumpToTime(claim.t_center_sec)}
+                      className="text-cyan-300 underline decoration-dotted hover:text-cyan-200"
+                    >
+                      {formatCaseTime(caseData.epoch_label, claim.t_center_sec)}
+                    </button>{" "}
+                    (±{claim.uncertainty_sec}s)
+                  </div>
+                </div>
+
+                {/* Enable/Disable Switch */}
+                <label className="flex cursor-pointer items-center gap-1 text-[10px] text-slate-400">
+                  <input
+                    type="checkbox"
+                    checked={claim.enabled}
+                    onChange={(e) =>
+                      onUpdateClaim(claim.id, { enabled: e.target.checked })
+                    }
+                    className="h-3.5 w-3.5 accent-cyan-400"
+                  />
+                  Active
+                </label>
+              </div>
+
+              {/* Verbatim Highlighted Document Excerpt */}
+              {doc && (
+                <div className="mb-2 rounded-lg border border-slate-800/80 bg-slate-950/75 p-2 text-[11px] leading-relaxed text-slate-300">
+                  <div className="mb-1 flex items-center justify-between text-[9px] uppercase tracking-wider text-slate-500">
+                    <span className="flex items-center gap-1">
+                      <Quote className="h-2.5 w-2.5 text-cyan-400" />
+                      Source Provenance
+                    </span>
+                    {claim.quote_verified && (
+                      <span className="flex items-center gap-0.5 text-emerald-400">
+                        <CheckCircle2 className="h-2.5 w-2.5" />
+                        Verbatim Verified
+                      </span>
+                    )}
+                  </div>
+                  {renderHighlightedText(doc.raw_text, claim.verbatim_quote)}
+                </div>
+              )}
+
+              {/* Live Uncertainty Interval Slider (Watch Z3 Flip SAT/UNSAT!) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                  <span className="flex items-center gap-1">
+                    <Sliders className="h-3 w-3 text-cyan-400" />
+                    Time Uncertainty Tolerance
+                  </span>
+                  <span className="font-mono font-semibold text-cyan-300">
+                    ±{claim.uncertainty_sec}s
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={90}
+                  step={1}
+                  value={claim.uncertainty_sec}
+                  onChange={(e) =>
+                    onUpdateClaim(claim.id, {
+                      uncertainty_sec: parseFloat(e.target.value),
+                    })
+                  }
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded bg-slate-800 accent-cyan-400"
+                />
+              </div>
+
+              {/* Action Footer for Observation Claims: Reposition Pin Live in 3D */}
+              {claim.claim_type === "observation" && (
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-800/70 pt-2">
+                  <button
+                    onClick={() => onStartPinMove(claim.id)}
+                    className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition ${
+                      isPinMoving
+                        ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                        : "border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200"
+                    }`}
+                  >
+                    <MapPin className="h-3 w-3" />
+                    {isPinMoving
+                      ? "Click 3D Ground..."
+                      : claim.observer_pos_override
+                      ? "Relocate Pin (Moved)"
+                      : "Move Witness Pin in 3D"}
+                  </button>
+
+                  {claim.observer_pos_override && (
+                    <button
+                      onClick={() =>
+                        onUpdateClaim(claim.id, { observer_pos_override: null })
+                      }
+                      className="text-[10px] text-slate-400 underline hover:text-slate-200"
+                    >
+                      Reset Pin
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

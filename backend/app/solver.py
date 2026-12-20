@@ -1,0 +1,398 @@
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Optional
+
+import z3
+
+from .geometry import compute_navigable_shortest_path, evaluate_observation_claim
+from .models import (
+    AmbiguityAlert,
+    AnalysisReport,
+    Claim,
+    ForensicCase,
+    KinematicProof,
+    MaxSATResult,
+    RayHitProof,
+    SourceCredibility,
+    Vec2,
+)
+
+TRANSPORT_SPEED_CAP_MPS: dict[str, float] = {
+    "walk": 2.2,         # Brisk human walking upper bound (~7.9 km/h)
+    "indoor_walk": 2.0,  # Indoor hallway brisk walk (~7.2 km/h)
+    "run": 5.5,          # Fast sustained human run (~19.8 km/h)
+    "vehicle": 18.0,     # Urban street driving (~65 km/h)
+}
+
+
+def _claim_effective_speed(claim_a: Claim, claim_b: Claim, actor_default: float) -> float:
+    """Select the generous upper-bound physical speed between two claims for the same actor."""
+    speeds = [actor_default]
+    for c in (claim_a, claim_b):
+        if c.max_speed_override_mps is not None:
+            speeds.append(c.max_speed_override_mps)
+        elif c.transport_mode in TRANSPORT_SPEED_CAP_MPS:
+            speeds.append(TRANSPORT_SPEED_CAP_MPS[c.transport_mode])
+    # If either claim explicitly allows vehicle, allow vehicle speed; otherwise cap at max declared human speed
+    if claim_a.transport_mode == "vehicle" or claim_b.transport_mode == "vehicle":
+        return max(speeds)
+    # Be fair (generous to the witness) within non-vehicle modes
+    non_veh = [
+        c.max_speed_override_mps
+        if c.max_speed_override_mps is not None
+        else TRANSPORT_SPEED_CAP_MPS.get(c.transport_mode, actor_default)
+        for c in (claim_a, claim_b)
+    ]
+    return max(non_veh) if non_veh else actor_default
+
+
+def _to_float(val: z3.ExprRef) -> float:
+    if z3.is_rational_value(val):
+        return float(val.numerator_as_long()) / float(val.denominator_as_long())
+    if z3.is_int_value(val):
+        return float(val.as_long())
+    try:
+        return float(val.as_decimal(6).rstrip("?"))
+    except Exception:
+        return 0.0
+
+
+def _solve_kinematic_pair_z3(
+    c1: Claim,
+    c2: Claim,
+    actor_name: str,
+    lm1_name: str,
+    lm2_name: str,
+    euclidean_dist: float,
+    nav_dist: float,
+    effective_dist: float,
+    nav_path: list[Vec2],
+    max_speed: float,
+) -> Optional[KinematicProof]:
+    """
+    Pass 1 (Z3 SMT Unsat Core) + Pass 2 (Z3 Optimize Parametric Clock-Drift Sensitivity)
+    for a pair of spatio-temporal claims placing the same actor at two landmarks.
+    """
+    dt_min_required = effective_dist / max(max_speed, 0.1)
+    t1_lo = c1.t_center_sec - c1.uncertainty_sec
+    t1_hi = c1.t_center_sec + c1.uncertainty_sec
+    t2_lo = c2.t_center_sec - c2.uncertainty_sec
+    t2_hi = c2.t_center_sec + c2.uncertainty_sec
+
+    # Pass 1: Z3 SMT Solver with assert_and_track to extract formal UNSAT core
+    s = z3.Solver()
+    s.set(unsat_core=True)
+    t1 = z3.Real(f"t_{c1.id}")
+    t2 = z3.Real(f"t_{c2.id}")
+
+    lbl_c1 = f"CLAIM_{c1.id}_WINDOW[{t1_lo:.0f},{t1_hi:.0f}]"
+    lbl_c2 = f"CLAIM_{c2.id}_WINDOW[{t2_lo:.0f},{t2_hi:.0f}]"
+    lbl_kin = f"NAV_KINEMATICS(|t1-t2|>={dt_min_required:.1f}s)"
+
+    s.assert_and_track(z3.And(t1 >= t1_lo, t1 <= t1_hi), lbl_c1)
+    s.assert_and_track(z3.And(t2 >= t2_lo, t2 <= t2_hi), lbl_c2)
+    s.assert_and_track(
+        z3.Or(t2 - t1 >= dt_min_required, t1 - t2 >= dt_min_required),
+        lbl_kin,
+    )
+
+    if s.check() == z3.sat:
+        return None
+
+    core_labels = [str(x) for x in s.unsat_core()]
+
+    # Pass 2: Z3 Optimize parametric sensitivity — minimum extra clock drift (per claim) to restore SAT
+    opt = z3.Optimize()
+    t1_p = z3.Real("t1_p")
+    t2_p = z3.Real("t2_p")
+    drift = z3.Real("clock_drift_sec")
+    opt.add(drift >= 0)
+    opt.add(t1_p >= t1_lo - drift, t1_p <= t1_hi + drift)
+    opt.add(t2_p >= t2_lo - drift, t2_p <= t2_hi + drift)
+    opt.add(z3.Or(t2_p - t1_p >= dt_min_required, t1_p - t2_p >= dt_min_required))
+    opt.minimize(drift)
+    min_drift_sec = 0.0
+    if opt.check() == z3.sat:
+        min_drift_sec = round(_to_float(opt.model()[drift]), 2)
+
+    # Maximum physically available time across the full uncertainty intervals
+    max_available = round(max(abs(t2_hi - t1_lo), abs(t1_hi - t2_lo)), 2)
+    req_speed = round(effective_dist / max(max_available, 0.5), 2)
+
+    smt_trace = (
+        f"(declare-const t_{c1.id} Real) ; [{t1_lo:.1f}s, {t1_hi:.1f}s]\n"
+        f"(declare-const t_{c2.id} Real) ; [{t2_lo:.1f}s, {t2_hi:.1f}s]\n"
+        f"; Navigable path around obstacles = {nav_dist:.1f}m "
+        f"(Euclidean = {euclidean_dist:.1f}m, effective after landmark radii = {effective_dist:.1f}m)\n"
+        f"(assert (or (>= (- t_{c2.id} t_{c1.id}) {dt_min_required:.2f}) "
+        f"(>= (- t_{c1.id} t_{c2.id}) {dt_min_required:.2f})))\n"
+        f"; (check-sat) => UNSAT\n"
+        f"; (get-unsat-core) => ({' '.join(core_labels)})\n"
+        f"; (minimize clock_drift_sec) => +{min_drift_sec:.1f}s per timestamp"
+    )
+
+    explanation = (
+        f"Z3 UNSAT CORE PROVEN: {actor_name} cannot travel from {lm1_name} to {lm2_name} "
+        f"({nav_dist:.1f}m navigable path around obstacles vs. {euclidean_dist:.1f}m straight-line) "
+        f"within the maximum allowed {max_available:.1f}s window. At max speed {max_speed:.1f} m/s, "
+        f"travel requires ≥ {dt_min_required:.1f}s (would require {req_speed:.2f} m/s, or ≥ ±{min_drift_sec:.1f}s "
+        f"unaccounted clock drift on both timestamps)."
+    )
+
+    return KinematicProof(
+        contradiction_id=f"KIN-{c1.id}-{c2.id}",
+        actor_id=c1.actor_id,
+        actor_name=actor_name,
+        claim_ids=[c1.id, c2.id],
+        unsat_core_labels=core_labels,
+        from_landmark_id=c1.landmark_id,
+        from_landmark_name=lm1_name,
+        to_landmark_id=c2.landmark_id,
+        to_landmark_name=lm2_name,
+        euclidean_distance_m=round(euclidean_dist, 2),
+        navigable_distance_m=round(nav_dist, 2),
+        navigable_path=nav_path,
+        t1_interval=(round(t1_lo, 1), round(t1_hi, 1)),
+        t2_interval=(round(t2_lo, 1), round(t2_hi, 1)),
+        max_available_time_sec=max_available,
+        min_required_time_sec=round(dt_min_required, 2),
+        max_speed_mps=round(max_speed, 2),
+        required_speed_mps=req_speed,
+        min_clock_drift_sec=min_drift_sec,
+        z3_smt_trace=smt_trace,
+        explanation=explanation,
+    )
+
+
+def analyze_case(case: ForensicCase, t_focus_sec: Optional[float] = None) -> AnalysisReport:
+    """
+    Run the complete ChronoTrace Neuro-Symbolic 3-Pass Verification Pipeline:
+      - 3D Optical Raycasting (static + dynamic temporal occlusion)
+      - Navigable A* Shortest-Path Kinematics + Z3 Pass 1 (SMT Unsat Core) + Pass 2 (Clock-Drift Sensitivity)
+      - Z3 Pass 3 (Weighted MaxSAT Minimal Correction Set / Witness Credibility Graph)
+    """
+    t0 = time.perf_counter()
+
+    lm_map = {lm.id: lm for lm in case.landmarks}
+    actor_map = {a.id: a for a in case.actors}
+    active_claims = [c for c in case.claims if c.enabled]
+
+    # 1. Optical 3D Raycasting Proofs for all observation claims
+    optical_proofs: list[RayHitProof] = []
+    optically_falsified_ids: set[str] = set()
+    for claim in active_claims:
+        if claim.claim_type == "observation":
+            proof = evaluate_observation_claim(case, claim, t_override=None)
+            if proof is not None:
+                optical_proofs.append(proof)
+                if proof.status == "BLOCKED_STATIC":
+                    optically_falsified_ids.add(claim.id)
+                elif proof.status == "BLOCKED_DYNAMIC":
+                    # Falsified if blocked at the claimed instant and obstructed across at least 40% of its claimed window
+                    if proof.window_clear_ratio <= 0.6:
+                        optically_falsified_ids.add(claim.id)
+
+    # 2. Navigable-Path Kinematic Verification (Pass 1 UNSAT Core + Pass 2 Sensitivity Margin)
+    claims_by_actor: dict[str, list[Claim]] = defaultdict(list)
+    for c in active_claims:
+        # Exclude optically impossible observations from generating spurious secondary kinematic pairs
+        # unless no other claims exist—actually, keep all non-optically-falsified claims for clean separation!
+        if c.id not in optically_falsified_ids:
+            claims_by_actor[c.actor_id].append(c)
+
+    path_cache: dict[tuple[str, str], tuple[float, float, list[Vec2]]] = {}
+
+    def get_pair_geometry(lm_id_1: str, lm_id_2: str) -> tuple[float, float, list[Vec2]]:
+        key = (lm_id_1, lm_id_2)
+        if key in path_cache:
+            return path_cache[key]
+        l1, l2 = lm_map[lm_id_1], lm_map[lm_id_2]
+        euclid = math.hypot(l2.position.x - l1.position.x, l2.position.z - l1.position.z)
+        nav_dist, waypoints = compute_navigable_shortest_path(
+            case,
+            Vec2(x=l1.position.x, z=l1.position.z),
+            Vec2(x=l2.position.x, z=l2.position.z),
+        )
+        # Ensure navigable distance is at least Euclidean (numerical safety)
+        nav_dist = max(nav_dist, euclid)
+        path_cache[key] = (euclid, nav_dist, waypoints)
+        path_cache[(lm_id_2, lm_id_1)] = (euclid, nav_dist, list(reversed(waypoints)))
+        return path_cache[key]
+
+    kinematic_contradictions: list[KinematicProof] = []
+    kinematic_edges: list[tuple[Claim, Claim, float]] = []  # (c1, c2, dt_min_required)
+
+    for actor_id, actor_claims in claims_by_actor.items():
+        actor = actor_map.get(actor_id)
+        actor_name = actor.name if actor else actor_id
+        actor_speed = actor.max_speed_mps if actor else 2.2
+
+        ordered = sorted(actor_claims, key=lambda c: c.t_center_sec)
+        n = len(ordered)
+        for i in range(n):
+            for j in range(i + 1, n):
+                c1, c2 = ordered[i], ordered[j]
+                if c1.landmark_id not in lm_map or c2.landmark_id not in lm_map:
+                    continue
+                if c1.landmark_id == c2.landmark_id:
+                    continue
+                l1, l2 = lm_map[c1.landmark_id], lm_map[c2.landmark_id]
+                euclid, nav_dist, waypoints = get_pair_geometry(c1.landmark_id, c2.landmark_id)
+                # Fairly subtract landmark spatial uncertainty radii so close landmarks don't false-trigger
+                effective_dist = max(0.0, nav_dist - (l1.radius + l2.radius))
+                if effective_dist <= 0.5:
+                    continue
+                max_speed = _claim_effective_speed(c1, c2, actor_speed)
+                dt_min_required = effective_dist / max(max_speed, 0.1)
+                kinematic_edges.append((c1, c2, dt_min_required))
+
+                k_proof = _solve_kinematic_pair_z3(
+                    c1=c1,
+                    c2=c2,
+                    actor_name=actor_name,
+                    lm1_name=l1.name,
+                    lm2_name=l2.name,
+                    euclidean_dist=euclid,
+                    nav_dist=nav_dist,
+                    effective_dist=effective_dist,
+                    nav_path=waypoints,
+                    max_speed=max_speed,
+                )
+                if k_proof is not None:
+                    kinematic_contradictions.append(k_proof)
+
+    # 3. Pass 3: Unified Global Z3 Optimize (Weighted MaxSAT) Minimal Correction Set
+    opt = z3.Optimize()
+    b_vars: dict[str, z3.BoolRef] = {}
+    t_vars: dict[str, z3.ArithRef] = {}
+
+    for c in active_claims:
+        bv = z3.Bool(f"keep_{c.id}")
+        tv = z3.Real(f"time_{c.id}")
+        b_vars[c.id] = bv
+        t_vars[c.id] = tv
+
+        # Timestamp sits inside claimed uncertainty interval if claim is kept
+        opt.add(
+            z3.Implies(
+                bv,
+                z3.And(
+                    tv >= c.t_center_sec - c.uncertainty_sec,
+                    tv <= c.t_center_sec + c.uncertainty_sec,
+                ),
+            )
+        )
+
+        # Optical falsification is a hard physical impossibility
+        if c.id in optically_falsified_ids:
+            opt.add(z3.Not(bv))
+
+        # Weighted MaxSAT soft preference: preserve hard sensors > independent witnesses > suspect alibis
+        if c.is_hard_evidence or c.source_type in ("sensor", "gps", "keycard", "camera"):
+            weight = 10
+        elif c.source_type == "suspect":
+            weight = 2
+        else:
+            weight = 3
+        opt.add_soft(bv, weight=weight)
+
+    # Add all pairwise kinematic constraints across kept claims (captures multi-hop chain contradictions too!)
+    for c1, c2, dt_min_req in kinematic_edges:
+        opt.add(
+            z3.Implies(
+                z3.And(b_vars[c1.id], b_vars[c2.id]),
+                z3.Or(
+                    t_vars[c2.id] - t_vars[c1.id] >= dt_min_req,
+                    t_vars[c1.id] - t_vars[c2.id] >= dt_min_req,
+                ),
+            )
+        )
+
+    minimal_correction_set: list[str] = []
+    consistent_claim_ids: list[str] = []
+
+    if opt.check() == z3.sat:
+        model = opt.model()
+        for c in active_claims:
+            val = model.evaluate(b_vars[c.id], model_completion=True)
+            if z3.is_true(val):
+                consistent_claim_ids.append(c.id)
+            else:
+                minimal_correction_set.append(c.id)
+    else:
+        minimal_correction_set = [c.id for c in active_claims]
+
+    # Build Source Credibility breakdown
+    by_source: dict[str, list[Claim]] = defaultdict(list)
+    for c in active_claims:
+        by_source[c.source_id].append(c)
+
+    mcs_set = set(minimal_correction_set)
+    source_credibility: list[SourceCredibility] = []
+    for src_id, src_claims in by_source.items():
+        total_c = len(src_claims)
+        bad_c = sum(1 for c in src_claims if c.id in mcs_set)
+        score = round(100.0 * (total_c - bad_c) / max(total_c, 1), 1)
+        source_credibility.append(
+            SourceCredibility(
+                source_id=src_id,
+                source_name=src_claims[0].source_name,
+                source_type=src_claims[0].source_type,
+                total_claims=total_c,
+                contradicted_claims=bad_c,
+                in_minimal_correction_set=bad_c > 0,
+                reliability_score=score,
+            )
+        )
+    source_credibility.sort(key=lambda s: (s.reliability_score, s.source_name))
+
+    global_status = (
+        "CONTRADICTION_UNSAT"
+        if (len(minimal_correction_set) > 0 or len(kinematic_contradictions) > 0 or len(optically_falsified_ids) > 0)
+        else "CONSISTENT_SAT"
+    )
+
+    if global_status == "CONSISTENT_SAT":
+        maxsat_summary = (
+            f"GLOBAL SAT VERIFIED: All {len(active_claims)} active claims are mutually consistent "
+            f"with 3D scene geometry, navigable obstacle paths, and declared time uncertainty bounds."
+        )
+    else:
+        maxsat_summary = (
+            f"Z3 MAXSAT MINIMAL CORRECTION SET: Removing {len(minimal_correction_set)} claim(s) "
+            f"({', '.join(minimal_correction_set)}) restores 100% global physical & temporal consistency "
+            f"across the remaining {len(consistent_claim_ids)} claim(s)."
+        )
+
+    ambiguity_alerts = [
+        AmbiguityAlert(
+            claim_id=c.id,
+            source_name=c.source_name,
+            note=note,
+            verbatim_quote=c.verbatim_quote,
+        )
+        for c in active_claims
+        for note in c.ambiguity_notes
+    ]
+
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    return AnalysisReport(
+        case_id=case.id,
+        global_status=global_status,
+        total_claims_evaluated=len(active_claims),
+        kinematic_contradictions=kinematic_contradictions,
+        optical_proofs=optical_proofs,
+        maxsat=MaxSATResult(
+            global_status=global_status,
+            minimal_correction_set=minimal_correction_set,
+            consistent_claim_ids=consistent_claim_ids,
+            source_credibility=source_credibility,
+            summary=maxsat_summary,
+        ),
+        ambiguity_alerts=ambiguity_alerts,
+        solver_runtime_ms=elapsed_ms,
+    )
