@@ -12,10 +12,27 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
 });
 
+const description =
+  "Rebuild an incident in 3D and prove which witness statements cannot all be true. Sightlines are traced through buildings and traffic, travel times are checked with Z3, and AI turns statements into claims.";
+
 export const metadata: Metadata = {
+  // Absolute base for the preview image. Set NEXT_PUBLIC_SITE_URL when hosting elsewhere.
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL || "https://chronotrace.duckdns.org",
+  ),
   title: "ChronoTrace — 3D Spatial-Temporal Forensic Contradiction Solver",
-  description:
-    "Neuro-Symbolic 3D incident reconstruction powered by Z3 SMT/MaxSAT formal verification and exact 3D static & dynamic optical raycasting.",
+  description,
+  openGraph: {
+    type: "website",
+    siteName: "ChronoTrace",
+    title: "ChronoTrace — test witness statements against the physics of the scene",
+    description,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "ChronoTrace — test witness statements against the physics of the scene",
+    description,
+  },
 };
 
 export default function RootLayout({
