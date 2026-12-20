@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { exhibit, type Views } from "@/lib/exhibit";
 import SceneBuilder, { place, type Placement } from "@/components/SceneBuilder";
 import { Blocks, Clapperboard, Undo2 } from "lucide-react";
+import Briefing, { briefing } from "@/components/Briefing";
 import HeaderBar from "@/components/HeaderBar";
 import SceneViewport3D from "@/components/SceneViewport3D";
 import TimelineScrubber from "@/components/TimelineScrubber";
@@ -53,6 +54,7 @@ export default function ChronoTraceStudioPage() {
   const [showRight, setRight] = useState<boolean | null>(null);
   const right = showRight ?? true;
   function toggle(side: boolean) {
+    setTour(null);
     setBuilder(false);
     setPlacement(null);
     if (side) {
@@ -141,36 +143,42 @@ export default function ChronoTraceStudioPage() {
     [],
   );
 
-  // Load the local case registry.
+  // Keep the local workspace intact during a cold start or a dropped connection.
   useEffect(() => {
     let alive = true;
-    (async () => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    async function connect() {
       try {
-        const loadedCases = await fetchCases();
+        const loaded = await fetchCases(AbortSignal.timeout(12000));
         if (!alive) return;
-        setCases(loadedCases);
-        if (loadedCases.length > 0) {
-          const initial = loadedCases[0];
-          setActiveCase(initial);
-
-          setCurrentTimeSec(initial.initial_time);
-          await runAnalysis(initial);
-        }
-      } catch (e) {
+        if (!loaded.length) throw Error("No cases");
+        setCases(loaded);
+        setApiError(null);
+        setActiveCase(loaded[0]);
+        setCurrentTimeSec(loaded[0].initial_time);
+        setLoading(false);
+        await runAnalysis(loaded[0]);
+      } catch {
         if (!alive) return;
+        setLoading(false);
         setApiError(
-          e instanceof Error
-            ? e.message
-            : "Could not reach ChronoTrace backend API on http://127.0.0.1:8010",
+          "The analysis server may be starting. Reconnecting automatically…",
         );
-      } finally {
-        if (alive) setLoading(false);
+        retry = setTimeout(connect, Math.min(10000, 2000 * ++attempts));
       }
-    })();
+    }
+    void connect();
     return () => {
       alive = false;
+      clearTimeout(retry);
     };
   }, [runAnalysis]);
+  useEffect(() => {
+    if (!activeCase || !apiError || analyzing) return;
+    const timer = setTimeout(() => scheduleAnalysis(activeCase), 6000);
+    return () => clearTimeout(timer);
+  }, [activeCase, apiError, analyzing, scheduleAnalysis]);
 
   // Smooth timeline playback loop
   const lastFrameRef = useRef<number | null>(null);
@@ -229,6 +237,7 @@ export default function ChronoTraceStudioPage() {
   };
 
   const handleUpdateClaim = (claimId: string, patch: Partial<Claim>) => {
+    setTour(null);
     if (!activeCase) return;
     const updated: ForensicCase = {
       ...activeCase,
@@ -262,7 +271,9 @@ export default function ChronoTraceStudioPage() {
     setIsPlaying(false);
     setPovClaimId(time !== undefined ? ids[0] : null);
     const k = report?.kinematic_contradictions.find(
-      (k) => ids.length===k.claim_ids.length && ids.every(id=>k.claim_ids.includes(id)),
+      (k) =>
+        ids.length === k.claim_ids.length &&
+        ids.every((id) => k.claim_ids.includes(id)),
     );
     setHighlightedKinematic(null);
     setTrialRoute(
@@ -280,7 +291,10 @@ export default function ChronoTraceStudioPage() {
     );
   }
 
-  const handleAddExtracted = (res: ExtractStatementResponse,solved:AnalysisReport) => {
+  const handleAddExtracted = (
+    res: ExtractStatementResponse,
+    solved: AnalysisReport,
+  ) => {
     if (!activeCase) return;
     const updated: ForensicCase = {
       ...activeCase,
@@ -291,12 +305,12 @@ export default function ChronoTraceStudioPage() {
     if (res.extracted_claims.length > 0) {
       setCurrentTimeSec(res.extracted_claims[0].t_center_sec);
     }
-    if(analysisTimerRef.current)clearTimeout(analysisTimerRef.current)
-    analysisAbortRef.current?.abort()
-    setReport(solved)
-    setApiError(null)
-    setHighlightedKinematic(null)
-    setAnalyzing(false)
+    if (analysisTimerRef.current) clearTimeout(analysisTimerRef.current);
+    analysisAbortRef.current?.abort();
+    setReport(solved);
+    setApiError(null);
+    setHighlightedKinematic(null);
+    setAnalyzing(false);
   };
 
   const handleRepositionWitnessPin = (claimId: string, pos: Vec3) => {
@@ -351,41 +365,26 @@ export default function ChronoTraceStudioPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#04070f] p-6">
         <div className="max-w-lg rounded-2xl border border-rose-500/50 bg-rose-950/30 p-6 text-sm text-rose-200">
-          <h2 className="mb-2 text-base font-bold">Backend API Unreachable</h2>
+          <h2 className="mb-2 text-base font-bold">
+            Connecting to ChronoTrace
+          </h2>
           <p className="mb-3 text-xs text-rose-100/80">{apiError}</p>
           <p className="font-mono text-xs text-slate-300">
-            Start FastAPI backend: <code>uvicorn app.main:app --port 8010</code>
+            <button
+              className="studio-btn glass"
+              onClick={() => window.location.reload()}
+            >
+              Retry now
+            </button>
           </p>
         </div>
       </div>
     );
   }
 
-  const david = report?.optical_proofs.find(
-    (p) => p.claim_id === "C3" && p.status === "BLOCKED_STATIC",
-  );
-  const priya = report?.optical_proofs.find(
-    (p) => p.claim_id === "C4" && p.status === "BLOCKED_DYNAMIC",
-  );
-  const travel = report?.kinematic_contradictions.find(
-    (k) => k.actor_id === "ACT_MARCUS",
-  );
-  const replayTime =
-    tour === null
-      ? currentTimeSec
-      : tour < 7
-        ? activeCase.initial_time
-        : tour < 14
-          ? (david?.t_eval_sec ?? 0)
-          : tour < 26
-            ? (priya?.t_eval_sec ?? 0) + (tour - 20) * 0.62
-            : travel
-              ? Math.max(
-                  0,
-                  travel.t1_interval[0] +
-                    ((tour - 26) / 9) * travel.max_available_time_sec,
-                )
-              : 0;
+  const shot =
+    report && tour !== null ? briefing(activeCase, report, tour) : null;
+  const replayTime = shot?.time ?? currentTimeSec;
   return (
     <div className="studio">
       <HeaderBar
@@ -408,7 +407,13 @@ export default function ChronoTraceStudioPage() {
       )}
       {apiError && (
         <div className="border-b border-rose-500/40 bg-rose-950/60 px-4 py-1.5 font-mono text-xs text-rose-200">
-          ⚠ {apiError}
+          Analysis unavailable · {apiError.slice(0, 120)} · Reconnecting…{" "}
+          <button
+            className="underline"
+            onClick={() => scheduleAnalysis(activeCase)}
+          >
+            Retry now
+          </button>
         </div>
       )}
 
@@ -475,16 +480,15 @@ export default function ChronoTraceStudioPage() {
               Scene
             </button>
           )}
-          {(directing ||
-            (activeCase.id === "harbor-street-hit-and-run" &&
-              david &&
-              priya &&
-              travel)) && (
+          {(directing || (report && !analyzing && !apiError)) && (
             <button
               className="glass studio-btn"
               title="Director mode"
               onClick={() => {
                 setTour(directing ? null : 0);
+                setPlacement(null);
+                setPinMoveClaimId(null);
+                setBuilder(false);
                 setIsPlaying(false);
                 setLeft(false);
                 setRight(false);
@@ -493,19 +497,11 @@ export default function ChronoTraceStudioPage() {
               }}
             >
               <Clapperboard />
-              {tour === null
-                ? "Director"
-                : tour < 7
-                  ? "01  ·  Harbor Street"
-                  : tour < 14
-                    ? "02  ·  David’s sightline"
-                    : tour < 26
-                      ? "03  ·  Truck crossing"
-                      : "04  ·  Marcus’s route"}
+              {directing ? "End briefing" : "Director"}
               {directing && "  ×"}
             </button>
           )}
-          {original && (
+          {original && !directing && (
             <button
               className="glass studio-btn"
               onClick={() => {
@@ -521,17 +517,15 @@ export default function ChronoTraceStudioPage() {
             </button>
           )}
         </div>
+        {shot && tour !== null && <Briefing shot={shot} t={tour} />}
         <SceneViewport3D
+          tourFocus={shot?.focus}
           captureRef={captureRef}
           tour={tour}
           caseData={activeCase}
           report={report}
           currentTimeSec={replayTime}
-          povClaimId={
-            tour !== null && tour >= 7 && tour < 14
-              ? (david?.claim_id ?? null)
-              : povClaimId
-          }
+          povClaimId={shot?.act === 2 ? (shot.focus ?? null) : povClaimId}
           onView={(id) => {
             setRight(false);
             setPovClaimId(id);
@@ -541,12 +535,10 @@ export default function ChronoTraceStudioPage() {
             setHighlightedKinematic(null);
             setTour(null);
           }}
-          xRayMode={tour === null ? xRayMode : tour >= 7 && tour < 14}
+          xRayMode={shot?.xray ?? xRayMode}
           onToggleXRay={() => setXRayMode((v) => !v)}
           highlightedKinematic={
-            tour !== null && tour >= 26
-              ? (travel ?? null)
-              : (trialRoute ?? highlightedKinematic)
+            shot ? (shot.route ?? null) : (trialRoute ?? highlightedKinematic)
           }
           pinMoveClaimId={placement ?? pinMoveClaimId}
           onRepositionWitnessPin={handleRepositionWitnessPin}

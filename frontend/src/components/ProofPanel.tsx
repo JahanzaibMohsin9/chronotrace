@@ -236,7 +236,7 @@ function Examination({ id, report }: { id: string; report: AnalysisReport }) {
       </ol>
       <button
         className="studio-btn"
-        disabled={active?.pending || brief.provider === "gpt-6-luna"}
+        disabled={active?.pending || brief.provider !== "deterministic"}
         onClick={async () => {
           setAnswer({ report, pending: true });
           try {
@@ -248,8 +248,8 @@ function Examination({ id, report }: { id: string; report: AnalysisReport }) {
       >
         {active?.pending
           ? "Reviewing proof…"
-          : brief.provider === "gpt-6-luna"
-            ? "AI Counsel · gpt-6-luna"
+          : brief.provider !== "deterministic"
+            ? `AI Counsel · ${brief.provider}`
             : "Enhance with AI Counsel (gpt-6-luna)"}
       </button>
       {active && !active.pending && brief.provider === "deterministic" && (

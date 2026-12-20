@@ -98,7 +98,7 @@ class Batch {
     const material = glow
       ? new T.MeshBasicMaterial({
           vertexColors: true,
-          color: new T.Color(2.15, 2.15, 2.15),
+          color: new T.Color(1.55, 1.55, 1.55),
         })
       : new T.MeshStandardMaterial({
           vertexColors: true,
@@ -655,8 +655,19 @@ function body(a: Actor | DynamicOccluder, sensor: boolean) {
     painted.material.roughness = 0.29;
   }
   lit.finish(root, true);
+  const pole = sensor
+    ? new T.Mesh(
+        new T.CylinderGeometry(0.07, 0.11, 1, 10),
+        new T.MeshStandardMaterial({
+          color: 0x7d90a1,
+          metalness: 0.65,
+          roughness: 0.38,
+        }),
+      )
+    : null;
   return {
     root,
+    pole,
     move(t: number) {
       const p = interpolateKeyframes(a.keyframes, t);
       if (!p) return;
@@ -696,10 +707,12 @@ export function buildWorld(c: ForensicCase, facades: Facades) {
         c.claims.some((q) => q.camera && q.observer_id === a.id),
       );
       world.add(b.root);
+      if (b.pole) world.add(b.pole);
       return [a.id, b];
     }),
   );
-  const sun = new T.DirectionalLight(0xffefdb, 2.05);
+  const night = c.claims.some((q) => q.night);
+  const sun = new T.DirectionalLight(0xffefdb, night ? 1.43 : 2.05);
   const b = c.bounds,
     span = Math.max(b.max_x - b.min_x, b.max_z - b.min_z);
   const height = Math.max(
@@ -728,9 +741,13 @@ export function buildWorld(c: ForensicCase, facades: Facades) {
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = 0.065;
-  const rim = new T.DirectionalLight(0x84caff, 1.9);
+  const rim = new T.DirectionalLight(0x84caff, night ? 1.35 : 1.9);
   rim.position.set(5, 4, -9);
-  world.add(sun, rim, new T.HemisphereLight(0xb6d9ff, 0x8f9fbd, 1.25));
+  world.add(
+    sun,
+    rim,
+    new T.HemisphereLight(0xb6d9ff, 0x8f9fbd, night ? 0.88 : 1.25),
+  );
   const ghost = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,

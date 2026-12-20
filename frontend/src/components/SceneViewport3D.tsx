@@ -299,7 +299,16 @@ function makeEngine(
       )?.camera;
       if (camera) {
         body.root.position.copy(camera.position);
-        body.root.lookAt(direction(camera, sensorAxis).add(body.root.position));
+        direction(camera, sensorAxis);
+        if (body.pole) {
+          const h = camera.position.y - 0.14;
+          body.pole.scale.y = h;
+          body.pole.position
+            .copy(body.root.position)
+            .addScaledVector(sensorAxis, -0.55);
+          body.pole.position.y = h / 2;
+        }
+        body.root.lookAt(sensorAxis.add(body.root.position));
       }
     }
   }
@@ -334,7 +343,11 @@ function makeEngine(
       field.group.visible = !!feed && state.shed && !kin;
       if (feed && state.shed) field.update(t, feed.a, sensor);
     }
-    reach?.update(t, reduce ? 0 : (state.tour ?? now / 1000));
+    reach?.update(
+      t,
+      reduce ? 0 : (state.tour ?? now / 1000),
+      state.tour !== null,
+    );
     const view = pov?.p.claim_id ?? (top ? "top" : "orbit");
     const b = data.bounds;
     const act =
@@ -443,7 +456,7 @@ function makeEngine(
           .multiplyScalar(distance)
           .add(tourAim);
       } else if (act === 3) {
-        tourPosition.set(mx - 0.14 * span, 1.44 * span, mz + 0.38 * span);
+        tourPosition.set(mx - 0.14 * span, 1.28 * span, mz + 0.69 * span);
       } else {
         const angle = (reduce ? 0 : s * 0.13) - 0.86;
         tourPosition.set(
@@ -502,7 +515,10 @@ function makeEngine(
       renderer.setScissorTest(true);
       renderer.setScissor(x, height - y - h, w, h);
       renderer.setViewport(x, height - y - h, w, h);
+      const restore = field?.group.visible;
+      if (field) field.group.visible = false;
       renderer.render(scene, eye);
+      if (field) field.group.visible = !!restore;
       renderer.setScissorTest(false);
     }
     if (Math.floor(now / 500) !== prevSample) {
@@ -771,7 +787,8 @@ export default function SceneViewport3D(props: Props) {
             <>
               <span className="text-accent">From A</span> ·{" "}
               <span className="bad">To B</span> ·{" "}
-              <span className="good">Overlap</span> · Grid estimate
+              <span className="good">Overlap</span> · Grid estimate{" "}
+              {props.tour !== null && " · Height = spare seconds"}
             </>
           ) : (
             <>
@@ -785,6 +802,7 @@ export default function SceneViewport3D(props: Props) {
       <button
         ref={pip}
         className="monitor"
+        disabled={props.tour !== null}
         aria-label="Enter witness view"
         hidden={!active || !!pov || !!props.highlightedKinematic}
         onClick={() => props.onView(focus)}
@@ -795,8 +813,10 @@ export default function SceneViewport3D(props: Props) {
         <div className={pov ? "feed pov" : "feed"}>
           <div>
             <Eye size={15} />
-            <span className="truncate">{active.source_name}</span>
-            {!pov && proofs.length > 1 && (
+            <span className="truncate" title={active.source_name}>
+              {active.source_name.replace(/^(.+) Traffic CCTV$/, "CCTV · $1")}
+            </span>
+            {!pov && props.tour === null && proofs.length > 1 && (
               <>
                 <button
                   title="Previous witness"

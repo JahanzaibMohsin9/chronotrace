@@ -30,8 +30,10 @@ export async function fetchHealth(): Promise<HealthResponse> {
   return apiJson<HealthResponse>("/api/health");
 }
 
-export async function fetchCases(): Promise<ForensicCase[]> {
-  return apiJson<ForensicCase[]>("/api/cases");
+export async function fetchCases(
+  signal?: AbortSignal,
+): Promise<ForensicCase[]> {
+  return apiJson<ForensicCase[]>("/api/cases", { signal });
 }
 
 export async function analyzeCaseApi(

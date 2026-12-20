@@ -149,7 +149,7 @@ export function viewshed(
  if(enter<=leave&&t>=.001&&t<=.999){blind=true;break;}
  }
  ${polygons.children.length ? "if(textureCube(ranges,ray).r < length(ray)*.998-.06)blind=true;" : ""}
- gl_FragColor=blind?vec4(.98,.16,.28,.38):vec4(.09,.97,.68,.34);
+ gl_FragColor=blind?vec4(.62,.025,.06,.34):vec4(.01,.5,.28,.30);
  }`,
   });
   material.addEventListener("dispose", () => {
@@ -211,22 +211,72 @@ export function reachability(k: KinematicProof, step: number) {
       uniforms: { budget: { value: budget }, pulse },
       transparent: true,
       depthWrite: false,
-      vertexShader: `attribute vec4 cell;uniform vec2 budget;uniform float pulse;varying vec4 tint;
- void main(){vec2 delta=budget-cell.zw;
+      vertexShader: `attribute vec4 cell;uniform vec2 budget;varying vec2 delta;varying vec2 uvCell;
+ void main(){
+ delta=budget-cell.zw;
+ bool meet=delta.x>=0.0 && delta.y>=0.0;
+ uvCell=position.xz;
+ vec3 p=position*(meet?2.5:1.);
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(p+vec3(cell.x,meet?.32:.09,cell.y),1.);}`,
+      fragmentShader: `varying vec2 delta;varying vec2 uvCell;uniform float pulse;
+ void main(){
  if(delta.x>=0.0 && delta.y>=0.0){
- tint=vec4(0.18,1.0,0.68,0.82);
- tint.rgb*=1.18+.14*sin(pulse);
- }else if(delta.x>=0.)tint=vec4(.09,.8,1.,.62);
- else if(delta.y>=0.)tint=vec4(1.,.33,.55,.65);
- else tint=vec4(0.);
- gl_Position=projectionMatrix*modelViewMatrix*vec4(position+vec3(cell.x,.09,cell.y),1.);}`,
-      fragmentShader: "varying vec4 tint;void main(){gl_FragColor=tint;}",
+ vec4 tint=vec4(0.18,1.0,0.68,0.82);
+ // Convert the display swatch for the linear HDR target before bloom.
+ tint.rgb=pow(tint.rgb,vec3(2.2))*(.9+.12*sin(pulse));
+ if(length(uvCell)>${(step * 0.48).toFixed(4)})discard;
+ if(length(uvCell)>${(step * 0.38).toFixed(4)})tint=vec4(1.18,.56,.015,.94);
+ gl_FragColor=tint;
+ }else if(delta.x>=0.)gl_FragColor=vec4(.008,.41,.78,.62);
+ else if(delta.y>=0.)gl_FragColor=vec4(.82,.04,.16,.6);
+ else discard;
+ }`,
     }),
   );
   mesh.frustumCulled = false;
+  mesh.renderOrder = 5;
+  // Vertical extent is surplus travel time at the current slice. A gap
+  // between the two envelopes means no common cell at this instant.
+  const columns = new T.InstancedBufferGeometry();
+  const box = new T.BoxGeometry(step * 0.72, 1, step * 0.72).translate(
+    0,
+    0.5,
+    0,
+  );
+  columns.index = box.index;
+  columns.setAttribute("position", box.getAttribute("position"));
+  columns.setAttribute("cell", g.getAttribute("cell"));
+  columns.instanceCount = g.instanceCount;
+  box.dispose();
+  const prism = new T.Mesh(
+    columns,
+    new T.ShaderMaterial({
+      uniforms: {
+        budget: { value: budget },
+        speed: { value: Math.max(0.1, k.max_speed_mps) },
+      },
+      depthWrite: false,
+      transparent: true,
+      vertexShader: `attribute vec4 cell; uniform vec2 budget;uniform float speed;varying vec4 tint;
+    void main(){
+      vec2 dt=(budget-cell.zw)/speed;
+      float h=max(0.,max(dt.x,dt.y));
+      vec3 p=position;
+      p.y*=h;
+      tint=vec4(dt.x>dt.y?vec3(.02,.57,.98):vec3(.91,.07,.21),h>0.?.035+.1*position.y:0.);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(p+vec3(cell.x,.1,cell.y),1.);
+    }`,
+      fragmentShader: "varying vec4 tint;void main(){gl_FragColor=tint;}",
+    }),
+  );
+  prism.frustumCulled = false;
+  prism.visible = false;
+  prism.renderOrder = 6;
+  mesh.add(prism);
   return {
     mesh,
-    update(t: number, seconds = 0) {
+    update(t: number, seconds = 0, showPrism = false) {
+      prism.visible = showPrism;
       pulse.value = seconds * 3;
       budget.set(
         t < k.t1_interval[0] ? -1e6 : (t - k.t1_interval[0]) * k.max_speed_mps,

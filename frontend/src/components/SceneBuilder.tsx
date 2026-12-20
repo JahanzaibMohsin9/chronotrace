@@ -122,6 +122,9 @@ export function place(
     source_name: name,
     source_type: camera ? "camera" : "witness",
     check: "sight",
+    source_db: 90,
+    ambient_db: 40,
+    loss_per_wall_db: 12,
     camera,
     observer_id: id,
     observer_landmark_id: id,
@@ -190,7 +193,8 @@ export default function SceneBuilder({
       <h3>Scene builder</h3>
       <p>
         Place a target first to direct new observations to it. Otherwise the
-        first observation sets the target.
+        first observation or landmark sets the target. Empty scenes use the
+        scene center.
       </p>
       {(["Target", "Witness", "Camera", "Vehicle", "Wall"] as const).map(
         (k) => (
