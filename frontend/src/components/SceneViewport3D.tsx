@@ -60,6 +60,7 @@ function makeEngine(
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   let shadowTime = NaN;
+  let shadowView: string | null = null;
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(43, 1, 0.08, 1400),
     eye = new T.PerspectiveCamera(58, 1, 0.08, 1400);
@@ -149,6 +150,7 @@ function makeEngine(
     }
     data = c;
     if (proofs !== (s.report?.optical_proofs ?? empty)) {
+      shadowTime = NaN;
       proofs = s.report?.optical_proofs ?? empty;
       disposeTree(overlay);
       labels.length = 0;
@@ -157,7 +159,7 @@ function makeEngine(
         const r = ray(c, p, model!.glare);
         overlay.add(r.group);
         const camera = c.claims.find((q) => q.id === p.claim_id)?.camera;
-        if (camera) r.group.add(frustum(camera));
+        if (camera) r.line.add(frustum(camera));
         return { ...r, label: tag(p.source_name, r.a, clear) };
       });
       for (const a of c.actors)
@@ -218,13 +220,30 @@ function makeEngine(
       });
   }
   canvas.addEventListener("click", pick);
+  function moveBodies(world: ReturnType<typeof buildWorld>, t: number) {
+    for (const [id, body] of world.bodies) {
+      body.move(t);
+      const camera = data.claims.find(
+        (q) => q.observer_id === id && q.camera,
+      )?.camera;
+      if (camera) {
+        body.root.position.copy(camera.position);
+        body.root.lookAt(direction(camera).add(body.root.position));
+      }
+    }
+  }
   function draw(now: number) {
     raf = requestAnimationFrame(draw);
     if (!state || !model || document.hidden) return;
     if (!width || low !== (state.eco || width < 760)) resize();
     if (!width || !height) return;
     const { currentTimeSec: t, povClaimId, xRayMode, focus, top } = state;
-    if (previousX !== xRayMode || t !== shadowTime) {
+    if (
+      previousX !== xRayMode ||
+      t !== shadowTime ||
+      shadowView !== povClaimId
+    ) {
+      shadowView = povClaimId;
       renderer.shadowMap.needsUpdate = true;
       shadowTime = t;
     }
@@ -322,7 +341,7 @@ function makeEngine(
       }
       controls.enabled = false;
     }
-    for (const body of model.bodies.values()) body.move(t);
+    moveBodies(model, t);
     for (const r of rays) {
       const result = r.update(
         t,
@@ -439,10 +458,9 @@ function makeEngine(
       views.push({ title, time, image: canvas.toDataURL("image/jpeg", 0.91) });
     }
     function prepare(time: number, pov?: (typeof rays)[number]) {
-      for (const [id, body] of current.bodies) {
+      moveBodies(current, time);
+      for (const [id, body] of current.bodies)
         body.root.visible = id !== pov?.actor;
-        body.move(time);
-      }
       for (const r of rays) {
         r.group.visible = !pov || pov === r;
         r.eye.visible = r.line.visible = !pov;
@@ -550,7 +568,7 @@ export default function SceneViewport3D(props: Props) {
       : proofs.findIndex((p) => p.status === "BLOCKED_DYNAMIC");
   const active =
     props.tour !== null && !pov
-      ? proofs.find((p) => p.status === "BLOCKED_DYNAMIC")
+      ? proofs.find((p) => p.claim_id === "C4")
       : (proofs.find((p) => p.claim_id === pov) ??
         proofs[(index ?? Math.max(0, preferred)) % proofs.length]);
   const focus = active?.claim_id ?? "";

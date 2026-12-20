@@ -439,12 +439,28 @@ function structure(
   return mesh;
 }
 
-function body(a: Actor | DynamicOccluder) {
+function body(a: Actor | DynamicOccluder, sensor: boolean) {
   const root = new T.Group(),
     part = new Batch(),
     lit = new Batch(),
     limbs: T.Group[] = [];
-  if ("kind" in a || a.role === "vehicle") {
+  if (sensor) {
+    // The camera origin is the front of the lens. Local positive Z faces the target.
+    part.box("#ced8e2", 0, 0, -0.44, 0.48, 0.42, 0.76);
+    part.box("#738aa1", 0, 0.24, -0.38, 0.54, 0.07, 0.94);
+    part.box("#20324a", 0, 0, -0.07, 0.38, 0.34, 0.08);
+    part.add(
+      new T.CylinderGeometry(1, 1, 1, 16).rotateX(Math.PI / 2),
+      "#0a1521",
+      0,
+      0,
+      -0.04,
+      0.135,
+      0.135,
+      0.08,
+    );
+    lit.box("#56ffbd", 0.14, -0.12, -0.02, 0.045, 0.045, 0.03);
+  } else if ("kind" in a || a.role === "vehicle") {
     const truck = "kind" in a;
     if (truck) {
       root.scale.set(
@@ -625,7 +641,10 @@ export function buildWorld(c: ForensicCase) {
   const details = [props.finish(world), lights.finish(world, true)];
   const bodies = new Map(
     [...c.actors, ...c.dynamic_occluders].map((a) => {
-      const b = body(a);
+      const b = body(
+        a,
+        c.claims.some((q) => q.camera && q.observer_id === a.id),
+      );
       world.add(b.root);
       return [a.id, b];
     }),

@@ -357,12 +357,14 @@ export default function ChronoTraceStudioPage() {
   }
 
   const david = report?.optical_proofs.find(
-    (p) => p.status === "BLOCKED_STATIC",
+    (p) => p.claim_id === "C3" && p.status === "BLOCKED_STATIC",
   );
   const priya = report?.optical_proofs.find(
-    (p) => p.status === "BLOCKED_DYNAMIC",
+    (p) => p.claim_id === "C4" && p.status === "BLOCKED_DYNAMIC",
   );
-  const travel = report?.kinematic_contradictions[0];
+  const travel = report?.kinematic_contradictions.find(
+    (k) => k.actor_id === "ACT_MARCUS",
+  );
   const replayTime =
     tour === null
       ? currentTimeSec
