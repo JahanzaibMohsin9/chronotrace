@@ -1,6 +1,7 @@
 "use client"
+import {direction,frustum,reachability,viewshed} from '@/lib/fields'
 import {useEffect,useRef,useState} from 'react'
-import {Focus,ScanLine,Eye,Tags,Maximize2,Orbit,Map as MapIcon,ChevronLeft,ChevronRight, Gauge} from 'lucide-react'
+import {Focus,ScanLine,Eye,Tags,Maximize2,Orbit,Map as MapIcon,ChevronLeft,ChevronRight, Gauge, Radar} from 'lucide-react'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {buildWorld,disposeTree} from '@/lib/world'
@@ -9,6 +10,7 @@ import {castSightlineLiveClient} from '@/lib/raycastClient'
 import type {AnalysisReport,ForensicCase,KinematicProof,Vec3} from '@/lib/types'
 
 interface Props{
+ tour:number|null
  caseData:ForensicCase
  report:AnalysisReport|null
  currentTimeSec:number
@@ -36,6 +38,7 @@ function makeEngine(host:HTMLDivElement,tags:HTMLDivElement,pip:HTMLButtonElemen
  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
  let width=0,height=0,raf=0,low=false,previousX=false
  let model:ReturnType<typeof buildWorld>|undefined
+ let field:ReturnType<typeof viewshed>|undefined,reach:ReturnType<typeof reachability>|undefined
  let data:ForensicCase,proofs=empty,kin:KinematicProof|null=null
  let rays:(ReturnType<typeof ray>&{label:HTMLDivElement})[]=[]
  const overlay=new T.Group(),route=new T.Group()
@@ -50,10 +53,11 @@ function makeEngine(host:HTMLDivElement,tags:HTMLDivElement,pip:HTMLButtonElemen
  tags.append(node);labels.push({node,pos});return node
  }
  function release(){
+ if(field){scene.remove(field.group);disposeTree(field.group);field=undefined}reach=undefined;
  if(model){scene.remove(model.world);model.dispose()}
  disposeTree(overlay);disposeTree(route);tags.replaceChildren();labels.length=0
  }
- type Frame=Props & {focus:string,labelsOn:boolean,top:boolean,reset:number,eco:boolean}
+ type Frame=Props & {focus:string,labelsOn:boolean,top:boolean,reset:number,eco:boolean,shed:boolean}
  let state:Frame
  function sync(s:Frame){
  state=s
@@ -69,13 +73,16 @@ function makeEngine(host:HTMLDivElement,tags:HTMLDivElement,pip:HTMLButtonElemen
  rays=proofs.map(p=>{
  const r=ray(c,p,model!.glare)
  overlay.add(r.group)
+ const camera=c.claims.find(q=>q.id===p.claim_id)?.camera
+ if(camera)r.group.add(frustum(camera))
  return {...r,label:tag(p.source_name,r.a,clear)}
  })
  for(const a of c.actors)if(!rays.some(r=>r.actor===a.id))tag(a.name.split(' (')[0],model.bodies.get(a.id)!.root.position,a.role==='vehicle'?'#d1eaff':'#ffb95c')
  }
  if(kin!==s.highlightedKinematic){
  kin=s.highlightedKinematic;disposeTree(route)
- if(kin)route.add(ribbon(kin))
+ reach=undefined
+ if(kin){route.add(ribbon(kin));reach=reachability(kin,Math.max(1,c.bounds.grid_step));route.add(reach.mesh)}
  }
  }
  function resize(){
@@ -103,12 +110,16 @@ function makeEngine(host:HTMLDivElement,tags:HTMLDivElement,pip:HTMLButtonElemen
  if(previousX!==xRayMode){model.xray(xRayMode);previousX=xRayMode}
  const pov=rays.find(r=>r.p.claim_id===povClaimId)
  const feed=pov??rays.find(r=>r.p.claim_id===focus)
- const view=pov?.p.claim_id??(top?'top':'orbit')
+ const sensor=data.claims.find(q=>q.id===feed?.p.claim_id)?.camera
+ if(state.shed&&feed&&!field){field=viewshed(data,model);scene.add(field.group)}
+ if(field){field.group.visible=!!feed&&state.shed;if(feed&&state.shed)field.update(t,feed.a,sensor)}
+ reach?.update(t)
+ const view=(pov?.p.claim_id??(top?'top':'orbit'))+(state.tour===null?'':'tour')
  const b=data.bounds
  if(view!==lastView||lastReset!==state.reset){
  start=reduce||lastReset===-1?now-601:now;lastView=view;lastReset=state.reset
  from.copy(cam.position);oldAim.copy(controls.target)
- if(pov){to.copy(pov.a);aim.copy(pov.b)}
+ if(pov){to.copy(pov.a);aim.copy(pov.b);if(sensor)aim.copy(to).add(direction(sensor))}
  else{
  aim.set((b.max_x+b.min_x)/2,1,(b.max_z+b.min_z)/2)
  const fit=Math.max((b.max_x-b.min_x)/cam.aspect,b.max_z-b.min_z)
@@ -125,9 +136,19 @@ function makeEngine(host:HTMLDivElement,tags:HTMLDivElement,pip:HTMLButtonElemen
  }
  controls.enabled=!pov&&u===1
  if(controls.enabled)controls.update()
+ if(state.tour!==null){
+ const s=state.tour
+ const span=Math.max((b.max_x-b.min_x)/cam.aspect,b.max_z-b.min_z)
+ if(s<7){
+ cam.position.set(Math.sin(s*.15-.86)*span,span*(1.02-.055*s),Math.cos(s*.15-.86)*span*.88);cam.lookAt(0,0,0)
+ }else if(s<14&&pov){cam.position.copy(pov.a);cam.lookAt(pov.b)}
+ else if(s>=26){cam.position.set(0,span*1.38,.01);cam.lookAt(0,0,0)}
+ else{cam.position.set(-39+(s-14)*1.6,27,24);cam.lookAt(-14,1,1)}
+ controls.enabled=false
+ }
  for(const body of model.bodies.values())body.move(t)
  for(const r of rays){
- const result=r.update(t,reduce?.5:now*.00062)
+ const result=r.update(t,reduce?.5:state.tour!==null?state.tour*.62:now*.00062)
  r.label.style.setProperty('--accent',result.hitPoint?blocked:clear)
  r.group.visible=!pov||r===pov
  r.line.visible=r.eye.visible=!pov
@@ -139,7 +160,7 @@ function makeEngine(host:HTMLDivElement,tags:HTMLDivElement,pip:HTMLButtonElemen
  renderer.setViewport(0,0,width,height);renderer.render(scene,cam)
  if(feed&&!pov&&pip.offsetWidth){
  const {offsetLeft:x,offsetTop:y,clientWidth:w,clientHeight:h}=pip
- eye.position.copy(feed.a);eye.lookAt(feed.b);eye.aspect=w/h;eye.updateProjectionMatrix()
+ eye.position.copy(feed.a);eye.lookAt(sensor?feed.a.clone().add(direction(sensor)):feed.b);eye.aspect=w/h;eye.updateProjectionMatrix()
  hideSelf(feed.actor??undefined)
  for(const r of rays){r.group.visible=r===feed;r.line.visible=r.eye.visible=false}
  renderer.setScissorTest(true);renderer.setScissor(x,height-y-h,w,h);renderer.setViewport(x,height-y-h,w,h)
@@ -169,11 +190,12 @@ function makeEngine(host:HTMLDivElement,tags:HTMLDivElement,pip:HTMLButtonElemen
 export default function SceneViewport3D(props:Props){
  const host=useRef<HTMLDivElement>(null),tags=useRef<HTMLDivElement>(null),pip=useRef<HTMLButtonElement>(null)
  const engine=useRef<ReturnType<typeof makeEngine>|null>(null)
+ const [shed,setShed]=useState(false)
  const [index,setIndex]=useState<number|null>(null),[labelsOn,setLabels]=useState(true),[top,setTop]=useState(false),[reset,setReset]=useState(0),[eco,setEco]=useState(false)
  const {caseData:c,povClaimId:pov,report,currentTimeSec:t}=props
  const proofs=report?.optical_proofs??empty
  const preferred=proofs.findIndex(p=>p.status==='BLOCKED_DYNAMIC')
- const active=proofs.find(p=>p.claim_id===pov)??proofs[(index??Math.max(0,preferred))%proofs.length]
+ const active=(props.tour!==null?proofs.find(p=>p.status==='BLOCKED_DYNAMIC'):undefined) && !pov ? proofs[preferred] : proofs.find(p=>p.claim_id===pov)??proofs[(index??Math.max(0,preferred))%proofs.length]
  const focus=active?.claim_id??''
  const live=active&&castSightlineLiveClient(active.origin,active.target,c.obstacles,c.dynamic_occluders,t)
  useEffect(()=>{
@@ -181,21 +203,23 @@ export default function SceneViewport3D(props:Props){
  engine.current=instance
  return ()=>instance.dispose()
  },[])
- useEffect(()=>{engine.current?.sync({...props,focus,labelsOn,top,reset,eco})})
+ useEffect(()=>{engine.current?.sync({...props,focus,labelsOn,top:top||!!props.highlightedKinematic,reset,eco,shed})})
  function home(plan=false){props.onExitPov();setTop(plan);setReset(n=>n+1)}
  return <div className="stage" ref={host}>
- <div className="tags" ref={tags}/>
+ {(props.highlightedKinematic||shed)&&<div className="key glass">{props.highlightedKinematic?<><span className="text-accent">From A</span> · <span className="bad">To B</span> · Grid estimate</>:<><span className="good">Visible</span> · <span className="bad">Blind</span> · {active?.source_name}</>}</div>}
+ <div className="tags"  ref={tags}/>
  <button ref={pip} className="monitor" aria-label="Enter witness view" hidden={!active||!!pov} onClick={()=>props.onView(focus)}><Maximize2 size={15}/></button>
  {active&&<div className={pov?'feed pov':'feed'}>
  <div><Eye size={15}/>{active.source_name}{!pov&&proofs.length>1&&<><button title="Previous witness" onClick={()=>setIndex((proofs.indexOf(active)+proofs.length-1)%proofs.length)}><ChevronLeft/></button><button title="Next witness" onClick={()=>setIndex((proofs.indexOf(active)+1)%proofs.length)}><ChevronRight/></button></>}</div>
- <div><b className={live.hitPoint?'bad':'good'}>{live.hitPoint?'OCCLUDED':'CLEAR'}</b> {active.origin.y.toFixed(2)} m Y · {(live.hitDistanceM??active.ray_length_m).toFixed(1)} m</div>
+ <div><b className={live.hitPoint?'bad':'good'}>{!active.in_frame?'OUT OF VIEW':live.hitPoint?'OCCLUDED':'CLEAR'}</b> {active.origin.y.toFixed(2)} m Y · {(live.hitDistanceM??active.ray_length_m).toFixed(1)} m</div>
  </div>}
  <div className="tools glass">
  {pov?<button onClick={()=>home()}><Orbit/> Exit POV</button>:<>
  <button title="Reset orbit" onClick={()=>home()}><Focus/></button>
  <button title="Plan view" aria-pressed={top} onClick={()=>home(!top)}><MapIcon/></button></>}
  <button title="X-ray" aria-pressed={props.xRayMode} onClick={props.onToggleXRay}><ScanLine/>X-ray</button>
- <button title="Labels" aria-pressed={labelsOn} onClick={()=>setLabels(!labelsOn)}><Tags/></button>
+ {active&&<button title="Viewshed" aria-pressed={shed} onClick={()=>setShed(!shed)}><Radar/></button>}
+ <button title="Labels"  aria-pressed={labelsOn} onClick={()=>setLabels(!labelsOn)}><Tags/></button>
  <button title="Lower resolution" aria-pressed={eco} onClick={()=>setEco(!eco)}><Gauge/></button>
  </div>
  {props.pinMoveClaimId&&<button className="notice glass" onClick={props.onCancelPinMove}>Select ground to move pin · Cancel</button>}

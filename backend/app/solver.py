@@ -13,7 +13,7 @@ import z3
 # corrupt the context, so all solver work is serialized.
 _Z3_LOCK = threading.RLock()
 
-from .geometry import compute_navigable_shortest_path, evaluate_observation_claim
+from .geometry import reach_field, compute_navigable_shortest_path, evaluate_observation_claim
 from .models import (
     AmbiguityAlert,
     AnalysisReport,
@@ -96,7 +96,7 @@ def _solve_kinematic_pair_z3(
 
     lbl_c1 = f"CLAIM_{c1.id}_WINDOW[{t1_lo:.0f},{t1_hi:.0f}]"
     lbl_c2 = f"CLAIM_{c2.id}_WINDOW[{t2_lo:.0f},{t2_hi:.0f}]"
-    lbl_kin = f"NAV_KINEMATICS(|t1-t2|>={dt_min_required:.1f}s)"
+    lbl_kin = f"NAV_KINEMATICS(abs(t1-t2)>={dt_min_required:.1f}s)"
 
     s.assert_and_track(z3.And(t1 >= t1_lo, t1 <= t1_hi), lbl_c1)
     s.assert_and_track(z3.And(t2 >= t2_lo, t2 <= t2_hi), lbl_c2)
@@ -122,23 +122,20 @@ def _solve_kinematic_pair_z3(
     opt.minimize(drift)
     min_drift_sec = 0.0
     if opt.check() == z3.sat:
-        min_drift_sec = round(_to_float(opt.model()[drift]), 2)
+        min_drift_sec = math.ceil(_to_float(opt.model()[drift])*100)/100
 
     # Maximum physically available time across the full uncertainty intervals
     max_available = round(max(abs(t2_hi - t1_lo), abs(t1_hi - t2_lo)), 2)
-    req_speed = round(effective_dist / max(max_available, 0.5), 2)
+    speed = z3.Real("speed_mps")
+    speed_opt = z3.Optimize()
+    speed_opt.add(speed >= 0, speed * max_available >= effective_dist)
+    speed_opt.minimize(speed)
+    req_speed = math.ceil(_to_float(speed_opt.model()[speed])*100)/100 if speed_opt.check() == z3.sat else 0
 
-    smt_trace = (
-        f"(declare-const t_{c1.id} Real) ; [{t1_lo:.1f}s, {t1_hi:.1f}s]\n"
-        f"(declare-const t_{c2.id} Real) ; [{t2_lo:.1f}s, {t2_hi:.1f}s]\n"
-        f"; Navigable path around obstacles = {nav_dist:.1f}m "
-        f"(Euclidean = {euclidean_dist:.1f}m, effective after landmark radii = {effective_dist:.1f}m)\n"
-        f"(assert (or (>= (- t_{c2.id} t_{c1.id}) {dt_min_required:.2f}) "
-        f"(>= (- t_{c1.id} t_{c2.id}) {dt_min_required:.2f})))\n"
-        f"; (check-sat) => UNSAT\n"
-        f"; (get-unsat-core) => ({' '.join(core_labels)})\n"
-        f"; (minimize clock_drift_sec) => +{min_drift_sec:.1f}s per timestamp"
-    )
+    # Keep the tracked assumptions active when replayed outside the Python solver.
+    smt_trace = s.sexpr() + "\n" + "\n".join(
+        f"(assert {z3.Bool(name).sexpr()})" for name in (lbl_c1, lbl_c2, lbl_kin)
+    ) + "\n(check-sat)"
 
     explanation = (
         f"Z3 UNSAT CORE PROVEN: {actor_name} cannot travel from {lm1_name} to {lm2_name} "
@@ -202,7 +199,11 @@ def _analyze_case_unlocked(
             proof = evaluate_observation_claim(case, claim, t_override=None)
             if proof is not None:
                 optical_proofs.append(proof)
-                if proof.status == "BLOCKED_STATIC":
+                if not proof.plausible:
+                    optically_falsified_ids.add(claim.id)
+                elif claim.check == "sound":
+                    continue
+                elif proof.status == "BLOCKED_STATIC":
                     optically_falsified_ids.add(claim.id)
                 elif proof.status == "BLOCKED_DYNAMIC":
                     # Falsified if blocked at the claimed instant and obstructed across at least 40% of its claimed window
@@ -276,6 +277,7 @@ def _analyze_case_unlocked(
                     max_speed=max_speed,
                 )
                 if k_proof is not None:
+                    k_proof.reach = reach_field(case, l1, l2)
                     kinematic_contradictions.append(k_proof)
 
     # 3. Pass 3: Unified Global Z3 Optimize (Weighted MaxSAT) Minimal Correction Set

@@ -101,3 +101,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 @media(max-width:700px){.command{gap:6px;padding:8px}.command strong span,.lane em:nth-child(even),.lane em:nth-child(4n+3){display:none}.command nav{gap:0}.command select{flex:1;padding:7px 4px;max-width:none}.studio-btn{padding:0 6px}.track>span{font-size:11px;gap:4px}.tracks{--names:99px;padding:0 14px 6px 6px}.transport{padding:5px;gap:2px}.transport b{font-size:13px}.transport select{padding:6px 2px;font-size:12px}.workspace .left,.workspace .right{left:10px;right:auto;top:10px;width:calc(100% - 20px);max-height:calc(100% - 20px)}.feed,.monitor{bottom:100px;--feed:180px}.feed>div{height:30px;font-size:12px;padding:0 5px}.feed>div:last-child{font-size:10px;gap:2px}.tools{bottom:10px}.feed.pov{bottom:103px}.pin{font-size:11px}.tools button{padding:0 6px}}
 @media(max-height:560px){.feed:not(.pov),.monitor{display:none}.tracks{max-height:18dvh}.workspace .auto{display:none}}
 
+
+.actions{position:absolute;display:flex;flex-wrap:wrap;gap:5px;top:15px;left:16px;z-index:3}
+.key{position:absolute;top:60px;left:16px;font-size:12px;z-index:3;padding:7px}
+@media(max-width:600px){.stage .tools{gap:0}.feed.pov{bottom:105px}}
+

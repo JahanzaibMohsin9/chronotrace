@@ -72,7 +72,21 @@ class Actor(BaseModel):
     keyframes: list[MotionKeyframe] = Field(default_factory=list)
 
 
+class Camera(BaseModel):
+    position: Vec3
+    yaw: float = 0  # degrees clockwise from north (-Z)
+    pitch: float = 0
+    fov: float = Field(default=70, gt=0, lt=180)
+    range_m: float = Field(default=60, gt=0)
+
+
 class Claim(BaseModel):
+    camera: Camera | None = None
+    check: Literal["sight", "plate", "face", "sound"] = "sight"
+    night: bool = False
+    source_db: float = 90
+    ambient_db: float = 40
+    loss_per_wall_db: float = Field(default=12, ge=0)
     id: str
     source_id: str
     source_name: str
@@ -85,7 +99,7 @@ class Claim(BaseModel):
     observer_pos_override: Optional[Vec3] = None
     target_pos_override: Optional[Vec3] = None
     t_center_sec: float
-    uncertainty_sec: float = 30.0
+    uncertainty_sec: float = Field(default=30, ge=0)
     transport_mode: Literal["walk", "run", "vehicle", "indoor_walk"] = "walk"
     max_speed_override_mps: Optional[float] = None
     verbatim_quote: str = ""
@@ -144,6 +158,10 @@ class BlockedInterval(BaseModel):
 
 
 class RayHitProof(BaseModel):
+    in_frame: bool = True
+    plausible: bool = True
+    measurement: str = ""
+    nearest_clear: float | None = None
     claim_id: str
     source_name: str
     observer_landmark_name: str
@@ -168,6 +186,7 @@ class RayHitProof(BaseModel):
 
 
 class KinematicProof(BaseModel):
+    reach: list[tuple[float, float, float, float]] = Field(default_factory=list)
     contradiction_id: str
     actor_id: str
     actor_name: str

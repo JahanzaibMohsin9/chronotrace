@@ -265,7 +265,9 @@ def evaluate_observation_claim(
     if obs_lm is None or tgt_lm is None:
         return None
 
-    if claim.observer_pos_override is not None:
+    if claim.camera:
+        origin = claim.camera.position
+    elif claim.observer_pos_override is not None:
         origin = Vec3(
             x=claim.observer_pos_override.x,
             y=claim.observer_pos_override.y,
@@ -394,7 +396,45 @@ def evaluate_observation_claim(
             f"{obs_lm.name} (eye Y={origin.y:.2f}m) to {target_actor_name} at {tgt_lm.name}{clr}."
         )
 
+    plausible = in_frame = True
+    measurement = ""
+    nearest_clear = None
+    if claim.camera:
+        camera = claim.camera
+        yaw, pitch = math.radians(camera.yaw), math.radians(camera.pitch)
+        dx, dy, dz = target.x-origin.x, target.y-origin.y, target.z-origin.z
+        distance = math.hypot(dx, dy, dz)
+        projection = ((dx*math.sin(yaw)-dz*math.cos(yaw))*math.cos(pitch)+dy*math.sin(pitch))
+        in_frame = distance <= camera.range_m and projection >= distance*math.cos(math.radians(camera.fov/2))
+        plausible = in_frame
+        measurement = ("Out of view" if not in_frame else
+                       "In frame" if primary["status"] == "CLEAR" else "Occluded")
+        measurement += f" · {camera.fov:g}° cone · {camera.range_m:g} m range. "
+    if claim.check in ("plate", "face"):
+        height = 0.075 if claim.check == "plate" else 0.20
+        angle = 120 * math.degrees(math.atan2(height/2, ray_len))
+        threshold = (5 if claim.check == "plate" else 20) * (2 if claim.night else 1)
+        plausible &= angle >= threshold
+        measurement += f"{claim.check.title()} · {angle:.2f} arcmin at {ray_len} m. Assumed minimum {threshold} arcmin for {height} m detail."
+    if claim.check == "sound":
+        walls = sum(cast_sightline_at_t(origin, target, [o], [], t_eval)["status"] != "CLEAR"
+                    for o in case.obstacles)
+        level = claim.source_db - 20*math.log10(max(1, ray_len)) - walls*claim.loss_per_wall_db
+        plausible = level >= claim.ambient_db
+        measurement = (f"Sound delay {ray_len / 343:.3f} s · {level:.1f} dB vs {claim.ambient_db:g} dB ambient. "
+                       f"{claim.source_db:g} dB at 1 m, {walls} barriers × {claim.loss_per_wall_db:g} dB.")
+    elif primary["status"] == "BLOCKED_DYNAMIC" and plausible:
+        for tenth in range(1, 301):
+            for ts in (t_eval - tenth/10, t_eval + tenth/10):
+                if 0 <= ts <= case.duration_sec and cast_sightline_at_t(
+                        origin, target, case.obstacles, case.dynamic_occluders, ts)["status"] == "CLEAR":
+                    nearest_clear = ts
+                    break
+            if nearest_clear is not None:
+                break
+
     return RayHitProof(
+        in_frame=in_frame, plausible=plausible, measurement=measurement, nearest_clear=nearest_clear,
         claim_id=claim.id,
         source_name=claim.source_name,
         observer_landmark_name=obs_lm.name,
@@ -430,16 +470,7 @@ def _point_inside_blocking_obstacle(x: float, z: float, obstacles: list[Obstacle
     return False
 
 
-def compute_navigable_shortest_path(
-    case: ForensicCase,
-    start: Vec2,
-    goal: Vec2,
-) -> tuple[float, list[Vec2]]:
-    """
-    Compute the real obstacle-avoiding navigable shortest path around all solid buildings/walls
-    using 8-connected A* on the canonical scene grid + string-pulling line-of-sight smoothing.
-    Returns (path_length_meters, smoothed_waypoints).
-    """
+def _navigation(case: ForensicCase, start: Vec2, goal: Vec2):
     b = case.bounds
     step = max(b.grid_step, 1.0)
     cols = int(round((b.max_x - b.min_x) / step)) + 1
@@ -477,10 +508,6 @@ def compute_navigable_shortest_path(
     s_cell = nearest_free(world_to_cell(start))
     g_cell = nearest_free(world_to_cell(goal))
 
-    if s_cell == g_cell:
-        dist = round(math.hypot(goal.x - start.x, goal.z - start.z), 2)
-        return dist, [start, goal]
-
     # 8-connected A* with no corner-cutting across blocked diagonals
     neighbors = [
         (1, 0, step),
@@ -492,6 +519,52 @@ def compute_navigable_shortest_path(
         (-1, 1, step * math.sqrt(2.0)),
         (-1, -1, step * math.sqrt(2.0)),
     ]
+
+    return s_cell, g_cell, blocked, neighbors, cols, rows, step, cell_to_world
+
+
+def reach_field(case: ForensicCase, a, b):
+    """Two distance transforms on the A* grid. Subtract the same landmark radii."""
+    start, end, mask, steps, w, h, _, point = _navigation(case, a.position, b.position)
+
+    def distances(source, radius):
+        heap = [(-radius, *source)]
+        best = {source: -radius}
+        while heap:
+            dist, x, z = heapq.heappop(heap)
+            if dist > best[x, z]:
+                continue
+            for dx, dz, cost in steps:
+                i, j = x+dx, z+dz
+                if not (0 <= i < w and 0 <= j < h) or mask[i][j] or mask[i][z] or mask[x][j]:
+                    continue
+                if dist + cost < best.get((i, j), math.inf):
+                    best[i, j] = dist + cost
+                    heapq.heappush(heap, (dist+cost, i, j))
+        return best
+
+    da, db = distances(start, a.radius), distances(end, b.radius)
+    result = []
+    for cell in sorted(da.keys() | db.keys()):
+        p = point(*cell)
+        result.append((p.x, p.z, round(da.get(cell, 1e9), 3), round(db.get(cell, 1e9), 3)))
+    return result
+
+
+def compute_navigable_shortest_path(
+    case: ForensicCase,
+    start: Vec2,
+    goal: Vec2,
+) -> tuple[float, list[Vec2]]:
+    """
+    Compute the real obstacle-avoiding navigable shortest path around all solid buildings/walls
+    using 8-connected A* on the canonical scene grid + string-pulling line-of-sight smoothing.
+    Returns (path_length_meters, smoothed_waypoints).
+    """
+    s_cell, g_cell, blocked, neighbors, cols, rows, step, cell_to_world = _navigation(case, start, goal)
+    if s_cell == g_cell:
+        dist = round(math.hypot(goal.x - start.x, goal.z - start.z), 2)
+        return dist, [start, goal]
 
     def h(c: tuple[int, int]) -> float:
         return math.hypot(c[0] - g_cell[0], c[1] - g_cell[1]) * step

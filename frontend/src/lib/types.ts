@@ -66,7 +66,14 @@ export interface Actor {
   keyframes: MotionKeyframe[];
 }
 
+export interface Camera {position:Vec3;yaw:number;pitch:number;fov:number;range_m:number}
 export interface Claim {
+  camera?:Camera|null
+  check?:"sight"|"plate"|"face"|"sound"
+  night?:boolean
+  source_db?:number
+  ambient_db?:number
+  loss_per_wall_db?:number
   id: string;
   source_id: string;
   source_name: string;
@@ -138,6 +145,10 @@ export interface BlockedInterval {
 }
 
 export interface RayHitProof {
+  in_frame:boolean
+  plausible:boolean
+  measurement:string
+  nearest_clear:number|null
   claim_id: string;
   source_name: string;
   observer_landmark_name: string;
@@ -162,6 +173,7 @@ export interface RayHitProof {
 }
 
 export interface KinematicProof {
+  reach:number[][]
   contradiction_id: string;
   actor_id: string;
   actor_name: string;
