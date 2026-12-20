@@ -120,7 +120,7 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
             <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-400" aria-hidden />
             <div>
               <h2 id="benchmark-title" className="text-base font-bold text-slate-100">
-                25-Case Formal Verification Benchmark Suite
+                Verification benchmark
               </h2>
               <p className="text-xs text-slate-400">
                 Live execution of Z3 SMT Unsat Cores, Weighted MaxSAT &amp; 3D
@@ -137,7 +137,7 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
               className="flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded-lg border border-cyan-500/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
-              {loading ? "Running Z3..." : "Re-Run Live"}
+              {loading ? "Running Z3..." : "Rerun"}
             </button>
             <button
               ref={closeBtnRef}
@@ -161,7 +161,7 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
 
           {loading && !data && (
             <div className="py-12 text-center font-mono text-sm text-cyan-300">
-              Running 25 Z3 SMT + 3D Raycast Verification Cases...
+              Running benchmark...
             </div>
           )}
 
@@ -205,14 +205,10 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
 
               {/* Category Filter Pills */}
               <div className="mb-3 flex flex-wrap gap-1.5">
-                {[
-                  ["all", "All (25)"],
-                  ["control", "Consistent Controls (8)"],
-                  ["static_optical", "Static 3D Optical (6)"],
-                  ["dynamic_optical", "Dynamic Moving Truck (4)"],
-                  ["kinematic_z3", "Z3 Navigable Kinematics (5)"],
-                  ["maxsat_recovery", "MaxSAT Recovery (2)"],
-                ].map(([val, lbl]) => (
+                {["all",...new Set(data.results.map(r=>r.category))].map(val=>{
+                  const count=data.results.filter(r=>val==="all"||r.category===val).length
+                  return [val.replaceAll("_"," ")+" ("+count+")",val]
+                }).map(([lbl,val]) => (
                   <button
                     key={val}
                     onClick={() => setFilterCat(val)}
@@ -228,9 +224,9 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
               </div>
 
               {/* Results Table */}
-              <div className="overflow-hidden rounded-xl border border-slate-800">
+              <div className="overflow-auto rounded-xl border border-slate-800">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-900/90 text-[10px] uppercase tracking-wider text-slate-400">
+                  <thead className="bg-slate-900/90 text-xs uppercase tracking-wider text-slate-400">
                     <tr>
                       <th className="px-3 py-2">ID</th>
                       <th className="px-3 py-2">Scenario</th>
@@ -252,7 +248,7 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
                         <td className="px-3 py-2 font-medium text-slate-200">
                           {r.name}
                         </td>
-                        <td className="px-3 py-2 font-mono text-[10px] text-slate-400">
+                        <td className="px-3 py-2 font-mono text-xs text-slate-400">
                           {r.category}
                         </td>
                         <td className="px-3 py-2 font-mono text-[11px] text-slate-300">

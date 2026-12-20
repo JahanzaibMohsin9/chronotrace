@@ -58,14 +58,14 @@ export default function WitnessDrawer({
   onJumpToTime,
 }: WitnessDrawerProps) {
   const [composerOpen, setComposerOpen] = useState(false);
-  const [authorName, setAuthorName] = useState("Live Judge Witness");
+  const [authorName, setAuthorName] = useState("New witness");
   const [sourceType, setSourceType] = useState<
     "witness" | "suspect" | "sensor"
   >("witness");
   const [statementText, setStatementText] = useState("");
   const [provider, setProvider] = useState<
     "auto" | "openai" | "deepseek" | "offline"
-  >("auto");
+  >("offline");
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [imageName, setImageName] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
@@ -138,14 +138,14 @@ export default function WitnessDrawer({
         </div>
         <button
           onClick={() => setComposerOpen((v) => !v)}
-          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
             composerOpen
               ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
               : "border-cyan-500/50 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
           }`}
         >
           <PlusCircle className="h-3.5 w-3.5" />
-          Add Live Witness
+          Add evidence
         </button>
       </div>
 
@@ -155,7 +155,7 @@ export default function WitnessDrawer({
           <div className="mb-2 flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-semibold text-cyan-300">
               <Sparkles className="h-3.5 w-3.5" />
-              Neuro-Symbolic Live Statement Extractor
+              Statement
             </span>
             <select
               value={provider}
@@ -164,7 +164,7 @@ export default function WitnessDrawer({
                   e.target.value as "auto" | "openai" | "deepseek" | "offline"
                 )
               }
-              className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+              className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-xs text-slate-300"
             >
               <option value="auto">Auto (gpt-6-luna → DeepSeek → Offline)</option>
               <option value="openai">OpenAI gpt-6-luna (Vision+JSON)</option>
@@ -202,17 +202,17 @@ export default function WitnessDrawer({
             className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
           />
 
-          {/* 1-Click Sample Prompts */}
+          {/* Sample prompts */}
           {caseData.suggested_live_prompts.length > 0 && (
             <div className="mb-2 space-y-1">
-              <div className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
-                1-Click Live Test Statements:
+              <div className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                Sample statements
               </div>
               {caseData.suggested_live_prompts.map((p, i) => (
                 <button
                   key={i}
                   onClick={() => setStatementText(p)}
-                  className="block w-full truncate rounded border border-slate-800 bg-slate-950/80 px-2 py-1 text-left text-[11px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
+                  className="block w-full truncate rounded border border-slate-800 bg-slate-950/80 px-2 py-1 text-left text-xs text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
                 >
                   &ldquo;{p}&rdquo;
                 </button>
@@ -222,7 +222,7 @@ export default function WitnessDrawer({
 
           {/* Optional Vision Photo Upload (gpt-6-luna) + Submit */}
           <div className="flex items-center justify-between gap-2">
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-300 hover:border-cyan-500/50">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300 hover:border-cyan-500/50">
               {imageName ? (
                 <Camera className="h-3.5 w-3.5 text-emerald-400" />
               ) : (
@@ -249,13 +249,13 @@ export default function WitnessDrawer({
           </div>
 
           {errMsg && (
-            <div className="mt-2 rounded border border-rose-500/50 bg-rose-950/60 px-2 py-1 text-[11px] text-rose-200">
+            <div className="mt-2 rounded border border-rose-500/50 bg-rose-950/60 px-2 py-1 text-xs text-rose-200">
               {errMsg}
             </div>
           )}
 
           {lastMeta && (
-            <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-2 font-mono text-[10px] text-emerald-200">
+            <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-2 font-mono text-xs text-emerald-200">
               <div>
                 Extracted {lastMeta.count} claim(s) via{" "}
                 <strong>{lastMeta.model}</strong> ({lastMeta.latency}ms · $
@@ -293,14 +293,14 @@ export default function WitnessDrawer({
               <div className="mb-1.5 flex items-start justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-300">
+                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs font-bold text-cyan-300">
                       {claim.id}
                     </span>
                     <span className="font-semibold text-slate-100">
                       {claim.source_name}
                     </span>
                     <span
-                      className={`rounded px-1.5 py-0.5 font-mono text-[9px] uppercase ${
+                      className={`rounded px-1.5 py-0.5 font-mono text-xs uppercase ${
                         claim.is_hard_evidence
                           ? "bg-indigo-500/20 text-indigo-300"
                           : claim.source_type === "suspect"
@@ -311,7 +311,7 @@ export default function WitnessDrawer({
                       {claim.source_type}
                     </span>
                   </div>
-                  <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  <div className="mt-0.5 font-mono text-xs text-slate-400">
                     {claim.claim_type === "observation"
                       ? "3D Optical Sightline"
                       : "Spatio-Temporal Presence"}{" "}
@@ -327,7 +327,7 @@ export default function WitnessDrawer({
                 </div>
 
                 {/* Enable/Disable Switch */}
-                <label className="flex cursor-pointer items-center gap-1 text-[10px] text-slate-400">
+                <label className="flex cursor-pointer items-center gap-1 text-xs text-slate-400">
                   <input
                     type="checkbox"
                     checked={claim.enabled}
@@ -342,8 +342,8 @@ export default function WitnessDrawer({
 
               {/* Verbatim Highlighted Document Excerpt */}
               {doc && (
-                <div className="mb-2 rounded-lg border border-slate-800/80 bg-slate-950/75 p-2 text-[11px] leading-relaxed text-slate-300">
-                  <div className="mb-1 flex items-center justify-between text-[9px] uppercase tracking-wider text-slate-500">
+                <div className="mb-2 rounded-lg border border-slate-800/80 bg-slate-950/75 p-2 text-xs leading-relaxed text-slate-300">
+                  <div className="mb-1 flex items-center justify-between text-xs uppercase tracking-wider text-slate-500">
                     <span className="flex items-center gap-1">
                       <Quote className="h-2.5 w-2.5 text-cyan-400" />
                       Source Provenance
@@ -361,7 +361,7 @@ export default function WitnessDrawer({
 
               {/* Live Uncertainty Interval Slider (Watch Z3 Flip SAT/UNSAT!) */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <div className="flex items-center justify-between text-xs text-slate-400">
                   <span className="flex items-center gap-1">
                     <Sliders className="h-3 w-3 text-cyan-400" />
                     Time Uncertainty Tolerance
@@ -390,7 +390,7 @@ export default function WitnessDrawer({
                 <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-800/70 pt-2">
                   <button
                     onClick={() => onStartPinMove(claim.id)}
-                    className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition ${
+                    className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition ${
                       isPinMoving
                         ? "border-amber-400 bg-amber-500/20 text-amber-200"
                         : "border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200"
@@ -409,7 +409,7 @@ export default function WitnessDrawer({
                       onClick={() =>
                         onUpdateClaim(claim.id, { observer_pos_override: null })
                       }
-                      className="text-[10px] text-slate-400 underline hover:text-slate-200"
+                      className="text-xs text-slate-400 underline hover:text-slate-200"
                     >
                       Reset Pin
                     </button>

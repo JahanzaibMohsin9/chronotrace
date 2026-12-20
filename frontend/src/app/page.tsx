@@ -10,7 +10,7 @@ import BenchmarkModal from "@/components/BenchmarkModal";
 import {
   analyzeCaseApi,
   fetchCases,
-  fetchHealth,
+
 } from "@/lib/api";
 import type {
   AnalysisReport,
@@ -18,7 +18,7 @@ import type {
   ExtractStatementResponse,
   ForensicCase,
   KinematicProof,
-  ProviderStatus,
+
   RayHitProof,
   Vec3,
 } from "@/lib/types";
@@ -27,9 +27,13 @@ export default function ChronoTraceStudioPage() {
   const [cases, setCases] = useState<ForensicCase[]>([]);
   const [activeCase, setActiveCase] = useState<ForensicCase | null>(null);
   const [report, setReport] = useState<AnalysisReport | null>(null);
-  const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(
-    null
-  );
+  const [left,setLeft]=useState(false)
+  const [showRight,setRight]=useState<boolean|null>(null)
+  const right=showRight??true
+  function toggle(side:boolean){
+    if(side){setLeft(!left);if(!left)setRight(false)}
+    else{setRight(showRight===null?matchMedia('(max-width: 960px)').matches:!right);setLeft(false)}
+  }
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -57,7 +61,7 @@ export default function ChronoTraceStudioPage() {
     try {
       const res = await analyzeCaseApi(fcase, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      setReport(res);
+      setReport(res);setHighlightedKinematic(k=>res.kinematic_contradictions.find(p=>p.contradiction_id===k?.contradiction_id)??null);
       setApiError(null);
     } catch (e) {
       if (controller.signal.aborted) return;
@@ -104,17 +108,13 @@ export default function ChronoTraceStudioPage() {
     let alive = true;
     (async () => {
       try {
-        const [loadedCases, health] = await Promise.all([
-          fetchCases(),
-          fetchHealth(),
-        ]);
-        if (!alive) return;
-        setCases(loadedCases);
-        setProviderStatus(health.providers);
+        const loadedCases = await fetchCases()
+        if (!alive) return
+        setCases(loadedCases)
         if (loadedCases.length > 0) {
           const initial = loadedCases[0];
           setActiveCase(initial);
-          // Start Harbor Street at the iconic 20:14:15 moving-truck moment!
+
           setCurrentTimeSec(
             initial.initial_time
           );
@@ -125,7 +125,7 @@ export default function ChronoTraceStudioPage() {
         setApiError(
           e instanceof Error
             ? e.message
-            : "Could not reach ChronoTrace backend API on http://127.0.0.1:8000"
+            : "Could not reach ChronoTrace backend API on http://127.0.0.1:8010"
         );
       } finally {
         if (alive) setLoading(false);
@@ -145,10 +145,10 @@ export default function ChronoTraceStudioPage() {
     }
     let rafId = 0;
     const step = (now: number) => {
-      if (lastFrameRef.current !== null) {
+      if (lastFrameRef.current !== null && !document.hidden) {
         const dt = (now - lastFrameRef.current) / 1000;
         setCurrentTimeSec((prev) => {
-          const next = prev + dt * playbackSpeed * 2.5;
+          const next = prev + dt * playbackSpeed;
           if (next >= activeCase.duration_sec) {
             setIsPlaying(false);
             return activeCase.duration_sec;
@@ -159,8 +159,10 @@ export default function ChronoTraceStudioPage() {
       lastFrameRef.current = now;
       rafId = requestAnimationFrame(step);
     };
+    const resetTime=()=>{lastFrameRef.current=null}
+    document.addEventListener("visibilitychange",resetTime)
     rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
+    return () => {cancelAnimationFrame(rafId);document.removeEventListener("visibilitychange",resetTime)}
   }, [isPlaying, playbackSpeed, activeCase]);
 
   const handleSelectCase = (caseId: string) => {
@@ -190,7 +192,7 @@ export default function ChronoTraceStudioPage() {
     };
     setActiveCase(updated);
     // Slider drags fire many updates: wait for a pause before re-solving.
-    scheduleAnalysis(updated, "uncertainty_sec" in patch ? 200 : 0);
+    scheduleAnalysis(updated, "uncertainty_sec" in patch || "t_center_sec" in patch ? 200 : 0);
   };
 
   const handleAddExtracted = (res: ExtractStatementResponse) => {
@@ -214,7 +216,7 @@ export default function ChronoTraceStudioPage() {
 
   const handleEnterPov = (proof: RayHitProof) => {
     setCurrentTimeSec(proof.t_eval_sec);
-    setPovClaimId(proof.claim_id);
+    setIsPlaying(false);setPovClaimId(proof.claim_id);setRight(false);
   };
 
   const handleExportDossier = () => {
@@ -256,7 +258,7 @@ export default function ChronoTraceStudioPage() {
           </h2>
           <p className="mb-3 text-xs text-rose-100/80">{apiError}</p>
           <p className="font-mono text-xs text-slate-300">
-            Start FastAPI backend: <code>uvicorn app.main:app --port 8000</code>
+            Start FastAPI backend: <code>uvicorn app.main:app --port 8010</code>
           </p>
         </div>
       </div>
@@ -264,12 +266,12 @@ export default function ChronoTraceStudioPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#04070f] lg:h-screen lg:overflow-hidden">
+    <div className="studio">
       <HeaderBar
         cases={cases}
         activeCaseId={activeCase.id}
         onSelectCase={handleSelectCase}
-        providerStatus={providerStatus}
+        left={left} right={right} toggle={toggle}
         onOpenBenchmark={() => setBenchmarkOpen(true)}
         onExportDossier={handleExportDossier}
       />
@@ -280,46 +282,8 @@ export default function ChronoTraceStudioPage() {
         </div>
       )}
 
-      {/* Case Briefing Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 bg-slate-950/70 px-4 py-1.5 text-xs">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-cyan-300">
-            {activeCase.subtitle}
-          </span>
-          <span className="hidden text-slate-500 lg:inline">·</span>
-          <span className="hidden text-slate-400 lg:inline">
-            {activeCase.summary}
-          </span>
-        </div>
-      </div>
-
-      {/* Main 3-Column Studio Workspace */}
-      {/* Phones: scene, proofs, evidence stacked and the page scrolls.
-          Tablets: scene full width, then proofs and evidence side by side.
-          Desktop: three fixed-height columns. */}
-      <main className="grid flex-1 grid-cols-1 gap-3 p-3 md:grid-cols-2 lg:min-h-0 lg:grid-cols-12">
-        {/* Left: Evidence & Live Witness Extractor (3 cols) */}
-        <section className="order-3 h-[75vh] min-h-[360px] md:order-none md:h-[70vh] lg:order-none lg:col-span-3 lg:h-auto lg:min-h-0">
-          <WitnessDrawer
-            caseData={activeCase}
-            report={report}
-            onUpdateClaim={handleUpdateClaim}
-            onAddExtracted={handleAddExtracted}
-            pinMoveClaimId={pinMoveClaimId}
-            onStartPinMove={(id) =>
-              setPinMoveClaimId((cur) => (cur === id ? null : id))
-            }
-            onJumpToTime={(t) => {
-              setIsPlaying(false);
-              setCurrentTimeSec(t);
-            }}
-          />
-        </section>
-
-        {/* Center: Interactive 3D Viewport + Timeline Scrubber (6 cols) */}
-        <section className="order-1 flex flex-col gap-2.5 md:order-first md:col-span-2 lg:order-none lg:col-span-6 lg:min-h-0">
-          <div className="h-[55vh] min-h-[300px] lg:h-auto lg:min-h-0 lg:flex-1">
-            <SceneViewport3D
+      <main className="workspace">
+        <SceneViewport3D
               caseData={activeCase}
               report={report}
               currentTimeSec={currentTimeSec}
@@ -332,9 +296,31 @@ export default function ChronoTraceStudioPage() {
               onRepositionWitnessPin={handleRepositionWitnessPin}
               onCancelPinMove={() => setPinMoveClaimId(null)}
             />
-          </div>
-
-          <TimelineScrubber
+        {left&&<aside className="left glass"><WitnessDrawer
+            caseData={activeCase}
+            report={report}
+            onUpdateClaim={handleUpdateClaim}
+            onAddExtracted={handleAddExtracted}
+            pinMoveClaimId={pinMoveClaimId}
+            onStartPinMove={(id) => {setLeft(false);setPovClaimId(null);
+              setPinMoveClaimId((cur) => (cur === id ? null : id))}
+            }
+            onJumpToTime={(t) => {
+              setIsPlaying(false);
+              setCurrentTimeSec(t);
+            }}
+          /></aside>}
+        {right&&<aside className={showRight===null?"right glass auto":"right glass"}><ProofPanel
+            caseData={activeCase}
+            report={report}
+            analyzing={analyzing}
+            povClaimId={povClaimId}
+            onEnterPov={handleEnterPov}
+            highlightedKinematic={highlightedKinematic}
+            onSelectKinematic={k=>{setHighlightedKinematic(k);if(k){setPovClaimId(null);setCurrentTimeSec((k.t1_interval[0]+k.t2_interval[1])/2);setIsPlaying(false);setRight(false)}}}
+          /></aside>}
+      </main>
+      <TimelineScrubber onUpdate={handleUpdateClaim}
             caseData={activeCase}
             report={report}
             currentTimeSec={currentTimeSec}
@@ -343,28 +329,12 @@ export default function ChronoTraceStudioPage() {
               setCurrentTimeSec(t);
             }}
             isPlaying={isPlaying}
-            onTogglePlay={() => setIsPlaying((p) => !p)}
+            onTogglePlay={() => {if(currentTimeSec>=activeCase.duration_sec)setCurrentTimeSec(0); setIsPlaying(!isPlaying)}}
             playbackSpeed={playbackSpeed}
             onCycleSpeed={() =>
               setPlaybackSpeed((s) => (s === 0.5 ? 1 : s === 1 ? 2 : 0.5))
             }
           />
-        </section>
-
-        {/* Right: 3-Pass Z3 Formal Proof & Credibility Inspector (3 cols) */}
-        <section className="order-2 h-[75vh] min-h-[360px] md:order-none md:h-[70vh] lg:order-none lg:col-span-3 lg:h-auto lg:min-h-0">
-          <ProofPanel
-            caseData={activeCase}
-            report={report}
-            analyzing={analyzing}
-            povClaimId={povClaimId}
-            onEnterPov={handleEnterPov}
-            highlightedKinematic={highlightedKinematic}
-            onSelectKinematic={setHighlightedKinematic}
-          />
-        </section>
-      </main>
-
       {benchmarkOpen && (
         <BenchmarkModal onClose={() => setBenchmarkOpen(false)} />
       )}
