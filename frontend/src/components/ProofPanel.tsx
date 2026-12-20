@@ -56,7 +56,10 @@ export default function ProofPanel({
           </div>
         ) : (
           <div
-            className={`rounded-xl border p-3 ${
+            aria-busy={analyzing}
+            className={`rounded-xl border p-3 transition-opacity duration-200 ${
+              analyzing ? "opacity-70" : ""
+            } ${
               report.global_status === "CONSISTENT_SAT"
                 ? "border-emerald-500/50 bg-emerald-950/30"
                 : "border-rose-500/60 bg-rose-950/30"

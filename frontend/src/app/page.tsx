@@ -44,18 +44,60 @@ export default function ChronoTraceStudioPage() {
   const [pinMoveClaimId, setPinMoveClaimId] = useState<string | null>(null);
   const [benchmarkOpen, setBenchmarkOpen] = useState<boolean>(false);
 
+  // Only the most recent analysis request may update the report: older
+  // in-flight requests are aborted so a slow response cannot overwrite a newer one.
+  const analysisAbortRef = useRef<AbortController | null>(null);
+  const analysisTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const runAnalysis = useCallback(async (fcase: ForensicCase) => {
+    analysisAbortRef.current?.abort();
+    const controller = new AbortController();
+    analysisAbortRef.current = controller;
     setAnalyzing(true);
     try {
-      const res = await analyzeCaseApi(fcase);
+      const res = await analyzeCaseApi(fcase, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setReport(res);
       setApiError(null);
     } catch (e) {
+      if (controller.signal.aborted) return;
       setApiError(e instanceof Error ? e.message : "Analysis request failed");
     } finally {
-      setAnalyzing(false);
+      if (analysisAbortRef.current === controller) {
+        analysisAbortRef.current = null;
+        setAnalyzing(false);
+      }
     }
   }, []);
+
+  /** Run analysis after `delayMs` of quiet, replacing any pending run. */
+  const scheduleAnalysis = useCallback(
+    (fcase: ForensicCase, delayMs = 0) => {
+      if (analysisTimerRef.current) clearTimeout(analysisTimerRef.current);
+      analysisTimerRef.current = null;
+      // A pending edit supersedes whatever is already in flight.
+      analysisAbortRef.current?.abort();
+      analysisAbortRef.current = null;
+      if (delayMs <= 0) {
+        void runAnalysis(fcase);
+        return;
+      }
+      setAnalyzing(true);
+      analysisTimerRef.current = setTimeout(() => {
+        analysisTimerRef.current = null;
+        void runAnalysis(fcase);
+      }, delayMs);
+    },
+    [runAnalysis]
+  );
+
+  useEffect(
+    () => () => {
+      if (analysisTimerRef.current) clearTimeout(analysisTimerRef.current);
+      analysisAbortRef.current?.abort();
+    },
+    []
+  );
 
   // Boot: load all 3 flagship cases + health status
   useEffect(() => {
@@ -139,7 +181,7 @@ export default function ChronoTraceStudioPage() {
         ? 10
         : 0
     );
-    void runAnalysis(fresh);
+    scheduleAnalysis(fresh);
   };
 
   const handleUpdateClaim = (claimId: string, patch: Partial<Claim>) => {
@@ -151,7 +193,8 @@ export default function ChronoTraceStudioPage() {
       ),
     };
     setActiveCase(updated);
-    void runAnalysis(updated);
+    // Slider drags fire many updates: wait for a pause before re-solving.
+    scheduleAnalysis(updated, "uncertainty_sec" in patch ? 200 : 0);
   };
 
   const handleAddExtracted = (res: ExtractStatementResponse) => {
@@ -165,7 +208,7 @@ export default function ChronoTraceStudioPage() {
     if (res.extracted_claims.length > 0) {
       setCurrentTimeSec(res.extracted_claims[0].t_center_sec);
     }
-    void runAnalysis(updated);
+    scheduleAnalysis(updated);
   };
 
   const handleRepositionWitnessPin = (claimId: string, pos: Vec3) => {
@@ -225,7 +268,7 @@ export default function ChronoTraceStudioPage() {
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#04070f]">
+    <div className="flex min-h-screen flex-col bg-[#04070f] lg:h-screen lg:overflow-hidden">
       <HeaderBar
         cases={cases}
         activeCaseId={activeCase.id}
@@ -255,9 +298,12 @@ export default function ChronoTraceStudioPage() {
       </div>
 
       {/* Main 3-Column Studio Workspace */}
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-12">
+      {/* Phones: scene, proofs, evidence stacked and the page scrolls.
+          Tablets: scene full width, then proofs and evidence side by side.
+          Desktop: three fixed-height columns. */}
+      <main className="grid flex-1 grid-cols-1 gap-3 p-3 md:grid-cols-2 lg:min-h-0 lg:grid-cols-12">
         {/* Left: Evidence & Live Witness Extractor (3 cols) */}
-        <section className="min-h-0 lg:col-span-3">
+        <section className="order-3 h-[75vh] min-h-[360px] md:order-none md:h-[70vh] lg:order-none lg:col-span-3 lg:h-auto lg:min-h-0">
           <WitnessDrawer
             caseData={activeCase}
             report={report}
@@ -275,8 +321,8 @@ export default function ChronoTraceStudioPage() {
         </section>
 
         {/* Center: Interactive 3D Viewport + Timeline Scrubber (6 cols) */}
-        <section className="flex min-h-[420px] flex-col gap-2.5 lg:col-span-6 lg:min-h-0">
-          <div className="min-h-0 flex-1">
+        <section className="order-1 flex flex-col gap-2.5 md:order-first md:col-span-2 lg:order-none lg:col-span-6 lg:min-h-0">
+          <div className="h-[55vh] min-h-[300px] lg:h-auto lg:min-h-0 lg:flex-1">
             <SceneViewport3D
               caseData={activeCase}
               report={report}
@@ -310,7 +356,7 @@ export default function ChronoTraceStudioPage() {
         </section>
 
         {/* Right: 3-Pass Z3 Formal Proof & Credibility Inspector (3 cols) */}
-        <section className="min-h-0 lg:col-span-3">
+        <section className="order-2 h-[75vh] min-h-[360px] md:order-none md:h-[70vh] lg:order-none lg:col-span-3 lg:h-auto lg:min-h-0">
           <ProofPanel
             caseData={activeCase}
             report={report}
@@ -323,10 +369,9 @@ export default function ChronoTraceStudioPage() {
         </section>
       </main>
 
-      <BenchmarkModal
-        open={benchmarkOpen}
-        onClose={() => setBenchmarkOpen(false)}
-      />
+      {benchmarkOpen && (
+        <BenchmarkModal onClose={() => setBenchmarkOpen(false)} />
+      )}
     </div>
   );
 }

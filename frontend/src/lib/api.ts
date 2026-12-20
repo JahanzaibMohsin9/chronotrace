@@ -35,11 +35,15 @@ export async function fetchCases(): Promise<ForensicCase[]> {
 
 export async function analyzeCaseApi(
   fcase: ForensicCase,
-  tFocusSec?: number
+  options: { tFocusSec?: number; signal?: AbortSignal } = {}
 ): Promise<AnalysisReport> {
   return apiJson<AnalysisReport>("/api/analyze", {
     method: "POST",
-    body: JSON.stringify({ case: fcase, t_focus_sec: tFocusSec ?? null }),
+    body: JSON.stringify({
+      case: fcase,
+      t_focus_sec: options.tFocusSec ?? null,
+    }),
+    signal: options.signal,
   });
 }
 

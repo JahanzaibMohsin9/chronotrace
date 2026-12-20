@@ -1,56 +1,125 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Play, ShieldCheck, X, XCircle } from "lucide-react";
 import type { BenchmarkSuiteReport } from "@/lib/types";
 import { runBenchmarkApi } from "@/lib/api";
 
 interface BenchmarkModalProps {
-  open: boolean;
   onClose: () => void;
 }
 
-export default function BenchmarkModal({ open, onClose }: BenchmarkModalProps) {
-  const [data, setData] = useState<BenchmarkSuiteReport | null>(null);
-  const [loading, setLoading] = useState(false);
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+// The suite is deterministic, so keep the last result across openings.
+let cachedReport: BenchmarkSuiteReport | null = null;
+
+/** Mount only while open. */
+export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
+  const [data, setData] = useState<BenchmarkSuiteReport | null>(cachedReport);
+  const [loading, setLoading] = useState(() => cachedReport === null);
   const [error, setError] = useState<string | null>(null);
   const [filterCat, setFilterCat] = useState<string>("all");
-
-  const runSuite = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await runBenchmarkApi();
-      setData(res);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Benchmark failed");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
-    if (open && !data) {
-      void runSuite();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    onCloseRef.current = onClose;
+  });
 
-  if (!open) return null;
+  const applyResult = (res: BenchmarkSuiteReport) => {
+    cachedReport = res;
+    setData(res);
+    setLoading(false);
+  };
+  const applyError = (e: unknown) => {
+    setError(e instanceof Error ? e.message : "Benchmark failed");
+    setLoading(false);
+  };
+
+  const runSuite = () => {
+    setLoading(true);
+    setError(null);
+    runBenchmarkApi().then(applyResult, applyError);
+  };
+
+  // First run when there is no cached result
+  useEffect(() => {
+    if (cachedReport) return;
+    let alive = true;
+    runBenchmarkApi().then(
+      (res) => alive && applyResult(res),
+      (e) => alive && applyError(e)
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Focus management, Escape, focus trap and scroll lock
+  useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeBtnRef.current?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || !dialogRef.current) return;
+      const items = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)
+      ).filter((el) => el.offsetParent !== null);
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !dialogRef.current.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+      previouslyFocused?.focus?.();
+    };
+  }, []);
 
   const filtered =
     data?.results.filter((r) => filterCat === "all" || r.category === filterCat) ||
     [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-950 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="benchmark-title"
+        className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-950 shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <ShieldCheck className="h-5 w-5 text-emerald-400" />
+            <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-400" aria-hidden />
             <div>
-              <h2 className="text-base font-bold text-slate-100">
+              <h2 id="benchmark-title" className="text-base font-bold text-slate-100">
                 25-Case Formal Verification Benchmark Suite
               </h2>
               <p className="text-xs text-slate-400">
@@ -62,18 +131,22 @@ export default function BenchmarkModal({ open, onClose }: BenchmarkModalProps) {
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={runSuite}
               disabled={loading}
-              className="flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50"
+              className="flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded-lg border border-cyan-500/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
               {loading ? "Running Z3..." : "Re-Run Live"}
             </button>
             <button
+              ref={closeBtnRef}
+              type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              aria-label="Close benchmark"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <X className="h-5 w-5" />
+              <X className="h-5 w-5" aria-hidden />
             </button>
           </div>
         </div>
