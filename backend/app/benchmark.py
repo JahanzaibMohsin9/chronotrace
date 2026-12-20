@@ -235,7 +235,16 @@ def run_benchmark_suite() -> BenchmarkSuiteReport:
         type_ok = True
         detail = f"Status={report.global_status}"
 
-        if expected_type == "sensor":
+        if expected_type == "city":
+            statuses=[p.status for p in report.optical_proofs]
+            type_ok=(len(fcase.obstacles) >= (17 if fcase.id=="times" else 56)
+                     and statuses==["BLOCKED_STATIC","BLOCKED_DYNAMIC","CLEAR"]
+                     and report.optical_proofs[1].occluder_id=="BUS")
+            detail=f"{len(fcase.obstacles)} buildings · {', '.join(statuses)}"
+        elif expected_type=="joint":
+            type_ok=any(len(p.claim_ids)==3 and p.min_total_drift_sec for p in report.kinematic_contradictions)
+            detail="Joint clock window test"
+        elif expected_type == "sensor":
             type_ok = any(not p.plausible for p in report.optical_proofs)
             detail = report.optical_proofs[0].measurement
         elif expected_type == "optical_static":

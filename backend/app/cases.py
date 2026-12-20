@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .models import (
     Actor,
+    Camera,
     BoxSize,
     Claim,
     DynamicOccluder,
@@ -361,7 +362,7 @@ def build_harbor_street_case() -> ForensicCase:
         ),
         # Priya Nair claims unobstructed view at T=255s (±2s) from Corner Cafe Patio to Harbor Crosswalk -> BLOCKED BY MOVING DELIVERY TRUCK!
         Claim(
-            id="C4",
+            id="C4", check="plate", night=True,
             source_id="DOC_PRIYA",
             source_name="Priya Nair",
             source_type="witness",
@@ -407,6 +408,19 @@ def build_harbor_street_case() -> ForensicCase:
         "I casually walked straight over to Civic Parking Garage East Gate and reached the ticket machine by 20:10:25 (±5s)."
     )
 
+    priya = next(q for q in claims if q.id=="C4")
+    priya.verbatim_quote = next(d.raw_text for d in documents if d.id==priya.source_id)
+    priya.quote_span = (0, len(priya.verbatim_quote))
+    camera_name = "Harbor & 4th Traffic CCTV"
+    log = "20:14:15 · Silver sedan in the south crosswalk."
+    documents.append(WitnessDocument(id="CAM_4TH",author_name=camera_name,role="Traffic camera",source_type="camera",raw_text=log))
+    actors.append(Actor(id="TRAFFIC",name=camera_name,role="security",keyframes=[MotionKeyframe(t=0,x=10,z=-8.45)]))
+    claims.append(Claim(id="C6",source_id="CAM_4TH",source_name=camera_name,source_type="camera",
+        camera=Camera(position=Vec3(x=10,y=4.8,z=-8.45),yaw=-131,pitch=-7.5,fov=42,range_m=34),
+        claim_type="observation",actor_id="ACT_SEDAN",observer_id="TRAFFIC",
+        landmark_id="LM_HARBOR_CROSSWALK",t_center_sec=255,uncertainty_sec=.5,
+        transport_mode="vehicle",verbatim_quote=log,quote_verified=True,quote_span=(0,len(log)),is_hard_evidence=True))
+
     return ForensicCase(
         id="harbor-street-hit-and-run",
         title="Harbor Street Hit-and-Run",
@@ -418,7 +432,7 @@ def build_harbor_street_case() -> ForensicCase:
         duration_sec=320.0,
         summary=(
             "At 20:14:15 a Silver Sedan struck a cyclist at Harbor & 4th South Crosswalk before fleeing north. "
-            "This replay tests three sightlines and a walking alibi against building "
+            "This replay tests four sightlines and a walking alibi against building "
             "geometry, a moving 3.6m delivery box truck, and navigable street-grid kinematics."
         ),
         bounds=SceneBounds(min_x=-58.0, max_x=58.0, min_z=-42.0, max_z=40.0, grid_step=2.0),
@@ -629,6 +643,14 @@ def build_meridian_gallery_case() -> ForensicCase:
         ),
     ]
 
+    note = "At 00:05:10 I heard the east vault latch click from the South Security Desk."
+    documents.append(WitnessDocument(id="DOC_LATCH",author_name="Tomas Bell",role="Security",source_type="witness",raw_text=note))
+    landmarks.append(Landmark(id="LM_LATCH",name="East vault latch",position=Vec3(x=8,y=0,z=-16)))
+    actors.append(Actor(id="LATCH",name="Vault latch",role="security",height=1.6,keyframes=[MotionKeyframe(t=0,x=8,z=-16)]))
+    claims.append(Claim(id="M4",source_id="DOC_LATCH",source_name="Tomas Bell · latch",source_type="witness",
+        claim_type="observation",observer_id="ACT_GUARD",observer_landmark_id="LM_GUARD_DESK",
+        actor_id="LATCH",landmark_id="LM_LATCH",t_center_sec=10,uncertainty_sec=1,check="sound",
+        source_db=62,ambient_db=40,loss_per_wall_db=22,verbatim_quote=note,quote_verified=True,quote_span=(0,len(note))))
     return ForensicCase(
         id="meridian-gallery-vault",
         title="Meridian Gallery Vault Breach",

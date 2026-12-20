@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field
 from .geometry import _point_inside_blocking_obstacle
 from .models import (
     Actor,
+    DynamicOccluder,
+    WitnessDocument,
     BoxSize,
     Claim,
     ForensicCase,
@@ -35,10 +37,28 @@ PRESETS = {
 
 def base_scene(name, title, obstacles, roads, indoor=False):
     limit = 15 if indoor else 85
+    pts = [p for way in roads for p in way] + [
+        p for o in obstacles for p in o.footprint
+    ]
+
+    def extent(axis):
+        if not pts:
+            return -limit, limit
+        values = [getattr(p, axis) for p in pts]
+        return max(-280, math.floor(min(-10, min(values))) - 18), min(
+            280, math.ceil(max(10, max(values))) + 18
+        )
+
+    west, east = extent("x")
+    north, south = extent("z")
 
     # Select two free grid points for the initial demonstration ray.
     def free(z):
-        cells = [(x, j) for x in range(-limit, limit) for j in range(-limit, limit)]
+        cells = [
+            (x, j)
+            for x in range(max(west, -limit), min(east, limit))
+            for j in range(max(north, -limit), min(south, limit))
+        ]
         return next(
             (x, j)
             for x, j in sorted(cells, key=lambda p: p[0] ** 2 + (p[1] - z) ** 2)
@@ -73,10 +93,10 @@ def base_scene(name, title, obstacles, roads, indoor=False):
         duration_sec=120,
         summary="Illustrative test positions. Verify imported geometry, heights and scale before use.",
         bounds=SceneBounds(
-            min_x=-limit,
-            max_x=limit,
-            min_z=-limit,
-            max_z=limit,
+            min_x=west,
+            max_x=east,
+            min_z=north,
+            max_z=south,
             grid_step=1 if indoor else 2,
         ),
         obstacles=obstacles,
@@ -166,9 +186,94 @@ def from_features(key, title, features):
 
 
 def preset(key):
-    return from_features(
+    case = from_features(
         key, PRESETS[key], json.loads((CACHE / (key + ".json")).read_text())
     )
+
+    if key in {"times", "shibuya"}:
+        city_incident(case)
+    return case
+
+
+def city_incident(c):
+    # Endpoints lie on the cached highway centerlines in the local XZ frame.
+    if c.id == "times":
+        a, b, corner = (-7.49, 12.06), (-38.14, 64.65), (-20, -10)
+        names = ["Alex Vega", "Mina Ross", "Daniel Reed"]
+    else:
+        a, b, corner = (-24.97, -2.78), (6.54, 1.99), (-5, -25)
+        names = ["Ren Mori", "Aya Tanaka", "Kei Ono"]
+    yaw = math.atan2(b[1] - a[1], b[0] - a[0])
+
+    def sidewalk(offset):
+        return (
+            (a[0] + b[0]) / 2 + offset * math.sin(yaw),
+            (a[1] + b[1]) / 2 - offset * math.cos(yaw),
+        )
+
+    c.initial_time = 60
+    c.epoch_label = "18:19:00"
+    c.moments = {"Approach": 55, "Bus crossing": 60, "Clearance": 65}
+    c.summary = "Illustrative case on mapped streets. Three witnesses place a courier on the opposite pavement as a bus passes at 18:20."
+    c.actors, c.landmarks, c.claims = [], [], []
+    c.dynamic_occluders = [
+        DynamicOccluder(
+            id="BUS",
+            name="City bus",
+            kind="bus",
+            size=BoxSize(width=10, height=3.3, depth=2.6),
+            color="#47a3be",
+            keyframes=[
+                MotionKeyframe(t=t, x=x, z=z, yaw=yaw + math.pi)
+                for t, (x, z) in [(52, a), (68, b)]
+            ],
+        )
+    ]
+    for i, (x, z) in enumerate([sidewalk(-14), corner, sidewalk(14), sidewalk(12)]):
+        y = 7 if i == 3 else 0
+        label = ["Courier stop", "Shop entrance", "Opposite pavement", "Viewing deck"][
+            i
+        ]
+        c.landmarks.append(
+            Landmark(id=f"L{i}", name=label, position=Vec3(x=x, y=y, z=z))
+        )
+        c.actors.append(
+            Actor(
+                id=f"A{i}",
+                name=names[i - 1] if i else "Courier",
+                role="witness" if i else "suspect",
+                keyframes=[MotionKeyframe(t=0, x=x, y=y, z=z)],
+            )
+        )
+        if not i:
+            continue
+        text = [
+            "At 18:20 I could see the courier from the shop entrance, past the corner building.",
+            "At exactly 18:20 I saw the courier across the road. The bus had already passed.",
+            "At 18:20 I saw the courier over the roof of the passing bus from the viewing deck.",
+        ][i - 1]
+        c.documents.append(
+            WitnessDocument(
+                id=f"D{i}", author_name=names[i - 1], role=label, raw_text=text
+            )
+        )
+        c.claims.append(
+            Claim(
+                id=f"P{i}",
+                source_id=f"D{i}",
+                source_name=names[i - 1],
+                claim_type="observation",
+                actor_id="A0",
+                observer_id=f"A{i}",
+                landmark_id="L0",
+                observer_landmark_id=f"L{i}",
+                t_center_sec=60,
+                uncertainty_sec=1,
+                verbatim_quote=text,
+                quote_verified=True,
+                quote_span=(0, len(text)),
+            )
+        )
 
 
 def lookup(query):

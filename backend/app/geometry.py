@@ -454,14 +454,14 @@ def evaluate_observation_claim(
         angle = 120 * math.degrees(math.atan2(height/2, ray_len))
         threshold = (5 if claim.check == "plate" else 20) * (2 if claim.night else 1)
         plausible &= angle >= threshold
-        measurement += f"{claim.check.title()} · {angle:.2f} arcmin at {ray_len} m. Assumed minimum {threshold} arcmin for {height} m detail."
+        measurement += f"{claim.check.title()} · {angle:.2f} arcmin at {ray_len} m. Assumed {'night' if claim.night else 'day'} minimum {threshold} arcmin for {height} m detail."
     if claim.check == "sound":
         walls = sum(cast_sightline_at_t(origin, target, [o], [], t_eval)["status"] != "CLEAR"
                     for o in case.obstacles)
         level = claim.source_db - 20*math.log10(max(1, ray_len)) - walls*claim.loss_per_wall_db
         plausible = level >= claim.ambient_db
         measurement = (f"Sound delay {ray_len / 343:.3f} s · {level:.1f} dB vs {claim.ambient_db:g} dB ambient. "
-                       f"{claim.source_db:g} dB at 1 m, {walls} barriers × {claim.loss_per_wall_db:g} dB.")
+                       f"{claim.source_db:g} dB at 1 m, {walls} barrier(s) × {claim.loss_per_wall_db:g} dB.")
     elif primary["status"] == "BLOCKED_DYNAMIC" and plausible:
         for tenth in range(1, 301):
             for ts in (t_eval - tenth/10, t_eval + tenth/10):

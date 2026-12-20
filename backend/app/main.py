@@ -106,6 +106,14 @@ def benchmark():
     return run_benchmark_suite()
 
 
+@app.get("/api/scenes/preset/{key}",response_model=ForensicCase)
+def preset_scene(key:str):
+    from .scenes import PRESETS, preset
+    if key not in PRESETS:
+        raise HTTPException(404,"Unknown scene")
+    return preset(key)
+
+
 class SceneRequest(BaseModel):
     query: str = ""
     floorplan: bool = False

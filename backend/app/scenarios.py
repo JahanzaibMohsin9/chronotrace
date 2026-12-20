@@ -8,7 +8,7 @@ from .cases import (
     build_meridian_gallery_case,
 )
 from .models import Camera, Vec3, MotionKeyframe
-from .scenes import PRESETS, preset
+from .scenes import PRESETS, preset, floorplan
 
 
 def additional_cases():
@@ -30,7 +30,8 @@ def additional_cases():
         c = preset(key)
         # Cross the midpoint of a surveyed edge, or pass above the roof.
         block = max(c.obstacles, key=lambda o: o.size.width * o.size.depth)
-        c.obstacles = [block]
+        c.claims = c.claims[:1]
+        c.dynamic_occluders = []
         pts = block.footprint
         a, b = max(
             zip(pts, pts[1:] + pts[:1]),
@@ -38,7 +39,11 @@ def additional_cases():
         )
         x, z = (a.x + b.x) / 2, (a.z + b.z) / 2
         dx, dz = (a.z - b.z) / 4, (b.x - a.x) / 4
-        y = block.size.height + 1 if index % 2 else block.size.height / 2
+        y = (
+            max(o.size.height for o in c.obstacles) + 1
+            if index % 2
+            else block.size.height / 2
+        )
         c.claims[0].observer_pos_override = Vec3(x=x - dx, y=y, z=z - dz)
         c.claims[0].target_pos_override = Vec3(x=x + dx, y=y, z=z + dz)
         yield row(
@@ -79,7 +84,7 @@ def additional_cases():
 
     for level, loss in [(100, 10), (75, 10), (95, 40)]:
         c = build_meridian_gallery_case()
-        c.claims = c.claims[-1:]
+        c.claims = [q for q in c.claims if q.id == "M3"]
         q = c.claims[0]
         q.check = "sound"
         q.source_db = level
@@ -106,7 +111,7 @@ def additional_cases():
 
     for y in [1.6, 3.5, 5.6, 8.5]:
         c = build_meridian_gallery_case()
-        c.claims = c.claims[-1:]
+        c.claims = [q for q in c.claims if q.id == "M3"]
         c.claims[0].observer_pos_override = Vec3(x=-8, y=y, z=-16)
         c.claims[0].target_pos_override = Vec3(x=10, y=y, z=-16)
         yield row(
@@ -144,6 +149,37 @@ def additional_cases():
             c,
             "kinematic" if interval < 10 else "",
         )
+
+    for key in ("times", "shibuya"):
+        c = preset(key)
+        yield row(c.title + " · street, deck and bus", "osm_prism", c, "city")
+    yield row("Reading room wall extrusion", "floorplan", floorplan(), "optical_static")
+    yield row(
+        "Three stops with incompatible shared clock", "chain", chain_case(), "joint"
+    )
+
+
+def chain_case():
+    c = build_consistent_control_case()
+    source = c.claims[1]
+    c.claims = []
+    for i, (x, t, unc) in enumerate([(0, 0, 0), (20, 5, 5), (2, 10, 0)]):
+        lm = c.landmarks[i]
+        lm.position = Vec3(x=x, y=0, z=14)
+        lm.radius = 0
+        lm.name = f"Stop {i + 1}"
+        c.claims.append(
+            source.model_copy(
+                update=dict(
+                    id=f"STOP{i}",
+                    landmark_id=lm.id,
+                    t_center_sec=t,
+                    uncertainty_sec=unc,
+                    max_speed_override_mps=2,
+                )
+            )
+        )
+    return c
 
 
 def extraction_score():
