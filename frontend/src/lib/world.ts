@@ -3,6 +3,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { ForensicCase, Obstacle, Actor, DynamicOccluder } from "./types";
 import { interpolateKeyframes } from "./raycastClient";
+import { focusBounds } from "./framing";
 
 export function disposeTree(root: T.Object3D) {
   const materials = new Set<T.Material>(),
@@ -182,8 +183,16 @@ function ground(
       world.add(bulb);
       pool(x, z + 3 * side, 10, "#ffb866bb");
     }
-    rect(park ? "#2d584e" : inside ? "#677383" : "#505e70", mx, mz, w, d);
-    if (!park) {
+    const mapped = !!c.attribution;
+    rect(
+      park ? "#2d584e" : inside ? "#677383" : mapped ? "#2b3646" : "#505e70",
+      mx,
+      mz,
+      w,
+      d,
+    );
+    // On wide imported maps a 2 m grid line is thinner than one texel and shimmers.
+    if (!park && !mapped) {
       for (let x = b.min_x; x < b.max_x; x += 2)
         rect("#263649", x, mz, 0.034, d);
       for (let z = b.min_z; z < b.max_z; z += 2)
@@ -348,6 +357,15 @@ function ground(
   return floor;
 }
 
+const MAPPED_TINTS = [
+  "#8d939b", // concrete
+  "#a8977f", // sandstone
+  "#8a6a5c", // brick
+  "#627793", // blue glass
+  "#a0a8b1", // limestone
+  "#6d7783", // slate
+];
+
 function structure(
   o: Obstacle,
   world: T.Group,
@@ -365,7 +383,13 @@ function structure(
       depth: h,
       bevelEnabled: false,
     }).rotateX(-Math.PI / 2);
-    const mat = facades.material(geo, "stone", "#627793");
+    // Imported buildings get one of several real facade tones, picked from
+    // the seeded generator so a scene always looks the same.
+    const mat = facades.material(
+      geo,
+      "stone",
+      MAPPED_TINTS[Math.floor(rand() * MAPPED_TINTS.length)],
+    );
     mat.onBeforeCompile = (s) => {
       s.vertexShader =
         "varying vec3 vLocal; varying float facing;\n" +
@@ -378,10 +402,18 @@ function structure(
         s.fragmentShader.replace(
           "#include <color_fragment>",
           `#include <color_fragment>
- if(abs(facing)<.1 && fract(vLocal.y/3.35)>.38 && fract((vLocal.x+vLocal.z)*.48)>.32)
- {
- float code=dot(floor(vec2((vLocal.x+vLocal.z)*.48,vLocal.y/3.35)),vec2(17.31,8.73));
- diffuseColor.rgb=fract(sin(code)*843.95)>.82?vec3(.86,.5,.24):diffuseColor.rgb*.39;
+ if(abs(facing)<.1){
+ // Window grid, antialiased with screen-space derivatives. Once a window
+ // shrinks to about two pixels, it fades to the average facade tone instead of
+ // flickering.
+ vec2 cell=vec2((vLocal.x+vLocal.z)*.48,vLocal.y/3.35);
+ vec2 f=fract(cell),px=fwidth(cell);
+ float pane=smoothstep(.32-px.x,.32+px.x,f.x)*smoothstep(.38-px.y,.38+px.y,f.y);
+ float detail=1.-smoothstep(.22,.5,max(px.x,px.y));
+ float code=dot(floor(cell),vec2(17.31,8.73));
+ vec3 base=diffuseColor.rgb;
+ vec3 glass=fract(sin(code)*843.95)>.82?vec3(.86,.5,.24):base*.39;
+ diffuseColor.rgb=mix(base*.76,mix(base,glass,pane),detail);
  }`,
         );
     };
@@ -713,7 +745,8 @@ export function buildWorld(c: ForensicCase, facades: Facades) {
   );
   const night = c.claims.some((q) => q.night);
   const sun = new T.DirectionalLight(0xffefdb, night ? 1.43 : 2.05);
-  const b = c.bounds,
+  // Fit the shadow camera to what is built, not the whole imported map square.
+  const b = focusBounds(c),
     span = Math.max(b.max_x - b.min_x, b.max_z - b.min_z);
   const height = Math.max(
       0,

@@ -26,6 +26,7 @@ import { Facades } from "@/lib/facades";
 import { buildWorld, disposeTree } from "@/lib/world";
 import { ray, ribbon, blocked, clear } from "@/lib/optics";
 import { castSightlineLiveClient } from "@/lib/raycastClient";
+import { focusBounds } from "@/lib/framing";
 import type {
   AnalysisReport,
   ForensicCase,
@@ -349,7 +350,7 @@ function makeEngine(
       state.tour !== null,
     );
     const view = pov?.p.claim_id ?? (top ? "top" : "orbit");
-    const b = data.bounds;
+    const b = focusBounds(data);
     const act =
       state.tour === null
         ? -1
