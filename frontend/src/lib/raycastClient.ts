@@ -185,6 +185,10 @@ export interface LiveRayResult {
   occluderName: string | null;
 }
 
+// The backend rounds hit distances to the millimetre before comparing them, so
+// where two buildings share a wall both sides name the first one in the list.
+const mm = (v: number) => Math.round(v * 1000) / 1000;
+
 export function castSightlineLiveClient(
   origin: Vec3,
   target: Vec3,
@@ -215,11 +219,12 @@ export function castSightlineLiveClient(
             z: obs.center.z + hd,
           },
         );
-    if (hit && (best.hitDistanceM === null || hit.dist < best.hitDistanceM)) {
+    const dist = hit && mm(hit.dist);
+    if (hit && (best.hitDistanceM === null || dist! < best.hitDistanceM)) {
       best = {
         status: "BLOCKED_STATIC",
         hitPoint: hit.point,
-        hitDistanceM: hit.dist,
+        hitDistanceM: dist,
         occluderName: obs.name,
       };
     }
@@ -237,11 +242,12 @@ export function castSightlineLiveClient(
       dyn.size.depth,
       kf.yaw,
     );
-    if (hit && (best.hitDistanceM === null || hit.dist < best.hitDistanceM)) {
+    const dist = hit && mm(hit.dist);
+    if (hit && (best.hitDistanceM === null || dist! < best.hitDistanceM)) {
       best = {
         status: "BLOCKED_DYNAMIC",
         hitPoint: hit.point,
-        hitDistanceM: hit.dist,
+        hitDistanceM: dist,
         occluderName: dyn.name,
       };
     }
