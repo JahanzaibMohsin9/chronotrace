@@ -17,6 +17,12 @@ import {
 } from "lucide-react";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { Facades } from "@/lib/facades";
 import { buildWorld, disposeTree } from "@/lib/world";
 import { ray, ribbon, blocked, clear } from "@/lib/optics";
 import { castSightlineLiveClient } from "@/lib/raycastClient";
@@ -29,6 +35,7 @@ import type {
 
 interface Props {
   captureRef: React.Ref<() => Views>;
+  tourFocus?: string;
   tour: number | null;
   caseData: ForensicCase;
   report: AnalysisReport | null;
@@ -62,8 +69,19 @@ function makeEngine(
   let shadowTime = NaN;
   let shadowView: string | null = null;
   const scene = new T.Scene(),
-    cam = new T.PerspectiveCamera(43, 1, 0.08, 1400),
-    eye = new T.PerspectiveCamera(58, 1, 0.08, 1400);
+    cam = new T.PerspectiveCamera(43, 1, 0.08, 5000),
+    eye = new T.PerspectiveCamera(54, 1, 0.08, 5000);
+  const pmrem = new T.PMREMGenerator(renderer),
+    room = new RoomEnvironment(),
+    env = pmrem.fromScene(room);
+  room.dispose();
+  scene.environment = env.texture;
+  const facades = new Facades();
+  const composer = new EffectComposer(renderer);
+  const bloom = new UnrealBloomPass(new T.Vector2(1, 1), 0.34, 0.45, 0.82);
+  composer.addPass(new RenderPass(scene, cam));
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
   scene.background = new T.Color("#0a1523");
   scene.fog = new T.FogExp2(0x13243e, 0.0042);
   const controls = new OrbitControls(cam, canvas);
@@ -139,7 +157,24 @@ function makeEngine(
       data.dynamic_occluders !== c.dynamic_occluders
     ) {
       release();
-      model = buildWorld(c);
+      model = buildWorld(c, facades);
+      scene.environmentIntensity =
+        c.category === "indoor_floorplan"
+          ? 0.67
+          : c.claims.some((q) => q.night)
+            ? 0.43
+            : 0.55;
+      scene.fog = new T.FogExp2(
+        0x13243e,
+        Math.min(
+          0.0042,
+          0.46 /
+            Math.max(
+              c.bounds.max_x - c.bounds.min_x,
+              c.bounds.max_z - c.bounds.min_z,
+            ),
+        ),
+      );
       scene.add(model.world);
       previousX = false;
       shadowTime = NaN;
@@ -189,6 +224,8 @@ function makeEngine(
     low = state.eco || width < 760;
     renderer.setPixelRatio(low ? 0.82 : Math.min(devicePixelRatio, 1.5));
     renderer.setSize(width, height);
+    composer.setPixelRatio(low ? 1 : renderer.getPixelRatio());
+    composer.setSize(low ? 1 : width, low ? 1 : height);
     renderer.shadowMap.enabled = !low;
     shadowTime = NaN;
     cam.aspect = width / height;
@@ -220,6 +257,40 @@ function makeEngine(
       });
   }
   canvas.addEventListener("click", pick);
+  const look = new T.Euler(0, 0, 0, "YXZ"),
+    lastEye = new T.Vector3(),
+    lastTarget = new T.Vector3(),
+    sensorAxis = new T.Vector3(),
+    tourPosition = new T.Vector3(),
+    tourAim = new T.Vector3();
+  let yaw = 0,
+    pitch = 0,
+    drag = -1,
+    x = 0,
+    y = 0,
+    lastYaw = 0,
+    lastPitch = 0,
+    lastAct = -1;
+  function down(e: PointerEvent) {
+    if (!state.povClaimId || state.tour !== null) return;
+    drag = e.pointerId;
+    x = e.clientX;
+    y = e.clientY;
+    canvas.setPointerCapture(drag);
+  }
+  function move(e: PointerEvent) {
+    if (e.pointerId !== drag) return;
+    yaw = T.MathUtils.clamp(yaw - (e.clientX - x) * 0.18, -35, 35);
+    pitch = T.MathUtils.clamp(pitch - (e.clientY - y) * 0.18, -20, 20);
+    x = e.clientX;
+    y = e.clientY;
+  }
+  function end() {
+    drag = -1;
+  }
+  canvas.addEventListener("pointerdown", down);
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("lostpointercapture", end);
   function moveBodies(world: ReturnType<typeof buildWorld>, t: number) {
     for (const [id, body] of world.bodies) {
       body.move(t);
@@ -228,10 +299,11 @@ function makeEngine(
       )?.camera;
       if (camera) {
         body.root.position.copy(camera.position);
-        body.root.lookAt(direction(camera).add(body.root.position));
+        body.root.lookAt(direction(camera, sensorAxis).add(body.root.position));
       }
     }
   }
+  let prevSample = -1;
   function draw(now: number) {
     raf = requestAnimationFrame(draw);
     if (!state || !model || document.hidden) return;
@@ -262,13 +334,39 @@ function makeEngine(
       field.group.visible = !!feed && state.shed && !kin;
       if (feed && state.shed) field.update(t, feed.a, sensor);
     }
-    reach?.update(t);
-    const view =
-      (pov ? JSON.stringify([pov.a, pov.b, sensor]) : "") +
-      (pov?.p.claim_id ?? (top ? "top" : "orbit")) +
-      (state.tour === null ? "" : "tour");
+    reach?.update(t, reduce ? 0 : (state.tour ?? now / 1000));
+    const view = pov?.p.claim_id ?? (top ? "top" : "orbit");
     const b = data.bounds;
-    if (view !== lastView || lastReset !== state.reset) {
+    const act =
+      state.tour === null
+        ? -1
+        : state.tour < 7
+          ? 0
+          : state.tour < 14
+            ? 1
+            : state.tour < 26
+              ? 2
+              : 3;
+    if (
+      view !== lastView ||
+      lastReset !== state.reset ||
+      act !== lastAct ||
+      (pov &&
+        (!lastEye.equals(pov.a) ||
+          !lastTarget.equals(pov.b) ||
+          lastYaw !== (sensor?.yaw ?? 0) ||
+          lastPitch !== (sensor?.pitch ?? 0)))
+    ) {
+      lastAct = act;
+      yaw = pitch = 0;
+      end();
+      canvas.style.cursor = pov && act === -1 ? "grab" : "";
+      if (pov) {
+        lastEye.copy(pov.a);
+        lastTarget.copy(pov.b);
+        lastYaw = sensor?.yaw ?? 0;
+        lastPitch = sensor?.pitch ?? 0;
+      }
       start = reduce || lastReset === -1 ? now - 601 : now;
       lastView = view;
       lastReset = state.reset;
@@ -301,7 +399,7 @@ function makeEngine(
       else if (!pov && !cam.view?.enabled)
         cam.setViewOffset(width, height, 0, height * 0.12, width, height);
     }
-    const desiredFov = pov && sensor ? sensor.fov : 43;
+    const desiredFov = pov ? (sensor?.fov ?? 54) : 43;
     if (cam.fov !== desiredFov) {
       cam.fov = desiredFov;
       cam.updateProjectionMatrix();
@@ -314,7 +412,13 @@ function makeEngine(
       cam.lookAt(controls.target);
       if (u === 1) start = -Infinity;
     }
-    controls.enabled = !pov && u === 1;
+    if (pov && (yaw || pitch)) {
+      look.setFromQuaternion(cam.quaternion, "YXZ");
+      look.y += T.MathUtils.degToRad(yaw);
+      look.x += T.MathUtils.degToRad(pitch);
+      cam.quaternion.setFromEuler(look);
+    }
+    controls.enabled = state.tour === null && !pov && u === 1;
     if (controls.enabled) controls.update();
     if (state.tour !== null) {
       const s = state.tour;
@@ -322,24 +426,38 @@ function makeEngine(
         (b.max_x - b.min_x) / cam.aspect,
         b.max_z - b.min_z,
       );
-      if (s < 7) {
-        cam.position.set(
-          Math.sin(s * 0.15 - 0.86) * span,
-          span * (1.02 - 0.055 * s),
-          Math.cos(s * 0.15 - 0.86) * span * 0.88,
+      const mx = (b.min_x + b.max_x) / 2,
+        mz = (b.min_z + b.max_z) / 2;
+      tourAim.set(mx, 0, mz);
+      if (act === 1 && pov) {
+        tourPosition.copy(to);
+        tourAim.copy(aim);
+      } else if (act === 2 && feed) {
+        tourAim.lerpVectors(feed.a, feed.b, 0.5);
+        const distance = Math.max(
+          12,
+          feed.a.distanceTo(feed.b) / Math.min(1, cam.aspect),
         );
-        cam.lookAt(0, 0, 0);
-      } else if (s < 14 && pov) {
-        cam.position.copy(pov.a);
-        cam.lookAt(pov.b);
-      } else if (s >= 26) {
-        cam.position.set(0, span * 1.38, 0.01);
-        cam.lookAt(0, 0, 0);
+        tourPosition
+          .set(-0.75 + (s - 14) * 0.04, 0.91, 0.62)
+          .multiplyScalar(distance)
+          .add(tourAim);
+      } else if (act === 3) {
+        tourPosition.set(mx - 0.14 * span, 1.44 * span, mz + 0.38 * span);
       } else {
-        cam.position.set(-39 + (s - 14) * 1.6, 27, 24);
-        cam.lookAt(-14, 1, 1);
+        const angle = (reduce ? 0 : s * 0.13) - 0.86;
+        tourPosition.set(
+          mx + Math.sin(angle) * span,
+          span * (1.03 - 0.04 * Math.min(7, s)),
+          mz + Math.cos(angle) * span * 0.9,
+        );
       }
-      controls.enabled = false;
+      const e = reduce
+        ? 1
+        : T.MathUtils.smoothstep(s - [0, 7, 14, 26][act], 0, 1.55);
+      cam.position.lerpVectors(from, tourPosition, e);
+      controls.target.lerpVectors(oldAim, tourAim, e);
+      cam.lookAt(controls.target);
     }
     moveBodies(model, t);
     for (const r of rays) {
@@ -362,7 +480,8 @@ function makeEngine(
     }
     hideSelf(pov?.actor ?? undefined);
     renderer.setViewport(0, 0, width, height);
-    renderer.render(scene, cam);
+    if (low) renderer.render(scene, cam);
+    else composer.render();
     if (feed && !pov && !kin && pip.offsetWidth) {
       const {
         offsetLeft: x,
@@ -371,9 +490,9 @@ function makeEngine(
         clientHeight: h,
       } = pip;
       eye.position.copy(feed.a);
-      eye.lookAt(sensor ? feed.a.clone().add(direction(sensor)) : feed.b);
+      eye.lookAt(sensor ? direction(sensor, sensorAxis).add(feed.a) : feed.b);
       eye.aspect = w / h;
-      eye.fov = sensor?.fov ?? 58;
+      eye.fov = sensor?.fov ?? 54;
       eye.updateProjectionMatrix();
       hideSelf(feed.actor ?? undefined);
       for (const r of rays) {
@@ -386,7 +505,10 @@ function makeEngine(
       renderer.render(scene, eye);
       renderer.setScissorTest(false);
     }
-    canvas.dataset.resources = JSON.stringify(renderer.info.memory);
+    if (Math.floor(now / 500) !== prevSample) {
+      prevSample = Math.floor(now / 500);
+      canvas.dataset.resources = JSON.stringify(renderer.info.memory);
+    }
     tags.hidden = !!pov || !state.labelsOn;
     if (!tags.hidden) {
       const used: number[][] = [];
@@ -449,6 +571,8 @@ function makeEngine(
       ...data.obstacles.map((o) => o.size.height * 1.4),
     );
     const t = state.currentTimeSec;
+    const mx = (b.min_x + b.max_x) / 2,
+      mz = (b.min_z + b.max_z) / 2;
     const current = model;
     function record(title: string, time: number) {
       renderer.setViewport(0, 0, width, height);
@@ -479,11 +603,11 @@ function makeEngine(
       if (field) field.group.visible = false;
       prepare(t);
       model.xray(false);
-      shot.position.set(0, span * 1.42, 0.01);
-      shot.lookAt(0, 0, 0);
+      shot.position.set(mx, span * 1.42, mz + 0.01);
+      shot.lookAt(mx, 0, mz);
       record("Plan", t);
-      shot.position.set(-0.46 * span, span, span);
-      shot.lookAt(0, 1, 0);
+      shot.position.set(mx - 0.46 * span, span, mz + span);
+      shot.lookAt(mx, 1, mz);
       model.xray(true);
       record("X-ray", t);
       model.xray(false);
@@ -502,6 +626,33 @@ function makeEngine(
         record("Viewshed · " + r.p.source_name, t);
         field.group.visible = false;
       }
+      for (const k of state.report?.kinematic_contradictions ?? []) {
+        const mid = (k.t1_interval[0] + k.t2_interval[1]) / 2;
+        const layer = new T.Group(),
+          iso = reachability(k, Math.max(1, b.grid_step));
+        layer.add(ribbon(k), iso.mesh);
+        const previous = route.children.slice();
+        for (const child of previous) route.remove(child);
+        route.add(layer);
+        route.visible = true;
+        overlay.visible = false;
+        try {
+          prepare(mid);
+          iso.update(mid);
+          shot.position.set(mx - span * 0.1, span * 1.48, mz + span * 0.28);
+          shot.lookAt(mx, 0, mz);
+          record(
+            "Kinematic Route & Space-Time Reachability · " + k.actor_name,
+            mid,
+          );
+        } finally {
+          route.remove(layer);
+          disposeTree(layer);
+          for (const child of previous) route.add(child);
+          route.visible = false;
+          overlay.visible = true;
+        }
+      }
       for (const v of rays) {
         if (
           v.p.status === "CLEAR" &&
@@ -511,7 +662,7 @@ function makeEngine(
           continue;
         const sensor = data.claims.find((q) => q.id === v.p.claim_id)?.camera;
         prepare(v.p.t_eval_sec, v);
-        shot.fov = sensor?.fov ?? 43;
+        shot.fov = sensor?.fov ?? 54;
         shot.updateProjectionMatrix();
         shot.position.copy(v.a);
         shot.lookAt(sensor ? v.a.clone().add(direction(sensor)) : v.b);
@@ -533,6 +684,15 @@ function makeEngine(
       canvas.removeEventListener("click", pick);
       controls.dispose();
       release();
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("lostpointercapture", end);
+      for (const pass of composer.passes) pass.dispose();
+      composer.dispose();
+      facades.dispose();
+      scene.environment = null;
+      env.dispose();
+      pmrem.dispose();
       renderer.dispose();
       canvas.remove();
     },
@@ -562,15 +722,16 @@ export default function SceneViewport3D(props: Props) {
     ? props.povClaimId
     : null;
   const proofs = report?.optical_proofs ?? empty;
-  const preferred =
-    proofs[0] && c.claims.find((q) => q.id === proofs[0].claim_id)?.camera
-      ? 0
-      : proofs.findIndex((p) => p.status === "BLOCKED_DYNAMIC");
+  const preferred = proofs.findIndex(
+    (p) => c.claims.find((q) => q.id === p.claim_id)?.camera,
+  );
   const active =
-    props.tour !== null && !pov
-      ? proofs.find((p) => p.claim_id === "C4")
-      : (proofs.find((p) => p.claim_id === pov) ??
-        proofs[(index ?? Math.max(0, preferred)) % proofs.length]);
+    proofs.find((p) => p.claim_id === (pov ?? props.tourFocus)) ??
+    proofs[(index ?? Math.max(0, preferred)) % proofs.length];
+  const showField =
+    props.tour === null
+      ? shed
+      : props.tour >= 14 && props.tour < 26 && !!active;
   const focus = active?.claim_id ?? "";
   const live =
     active &&
@@ -590,11 +751,11 @@ export default function SceneViewport3D(props: Props) {
     engine.current?.sync({
       ...props,
       focus,
-      labelsOn,
+      labelsOn: labelsOn && props.tour === null,
       top: top || !!props.highlightedKinematic,
       reset,
       eco,
-      shed: shed && props.tour === null,
+      shed: showField,
     });
   });
   function home(plan = false) {
@@ -604,12 +765,13 @@ export default function SceneViewport3D(props: Props) {
   }
   return (
     <div className="stage" ref={host}>
-      {(props.highlightedKinematic || shed) && (
+      {(props.highlightedKinematic || showField) && (
         <div className="key glass">
           {props.highlightedKinematic ? (
             <>
               <span className="text-accent">From A</span> ·{" "}
-              <span className="bad">To B</span> · Grid estimate
+              <span className="bad">To B</span> ·{" "}
+              <span className="good">Overlap</span> · Grid estimate
             </>
           ) : (
             <>
@@ -671,11 +833,19 @@ export default function SceneViewport3D(props: Props) {
           </div>
         </div>
       )}
-      <div className="tools glass">
+      <div className="tools glass" hidden={props.tour !== null}>
         {pov ? (
-          <button onClick={() => home()}>
-            <Orbit /> Exit POV
-          </button>
+          <>
+            <button
+              title="Drag to look around"
+              onClick={() => setReset((n) => n + 1)}
+            >
+              <Focus /> Reset Look
+            </button>
+            <button onClick={() => home()}>
+              <Orbit /> Exit POV
+            </button>
+          </>
         ) : (
           <>
             <button title="Reset orbit" onClick={() => home()}>

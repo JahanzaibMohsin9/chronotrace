@@ -85,7 +85,12 @@ export function exhibit(
     img.src = v.image;
     add(
       "figcaption",
-      v.title + " · " + formatCaseTime(c.epoch_label, v.time),
+      v.title +
+        " · " +
+        formatCaseTime(c.epoch_label, v.time) +
+        (v.title.startsWith("Kinematic")
+          ? " · Cyan from start · Rose to destination · Green overlap · Estimated grid"
+          : ""),
       figure,
     );
   }

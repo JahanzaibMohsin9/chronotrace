@@ -72,10 +72,34 @@ export function place(
   };
   if (kind === "Target") return updated;
   const target = c.actors.find((a) => a.name.startsWith("Target "));
-  const q = c.claims.find((q) => q.claim_type === "observation")!;
-  const point = c.landmarks.find(
-    (l) => l.id === (target?.id ?? q.landmark_id),
-  )!.position;
+  const q = c.claims.find((q) => q.claim_type === "observation");
+  let subject =
+    target ??
+    c.actors.find((a) => a.id === q?.actor_id) ??
+    c.actors.find((a) => a.role !== "witness");
+  let site =
+    c.landmarks.find((l) => l.id === (target?.id ?? q?.landmark_id)) ??
+    c.landmarks[0];
+  const point = site?.position ?? { x: 0, y: 0, z: 0 };
+  if (!site) {
+    site = {
+      ...landmark,
+      id: "site-" + id,
+      name: "Scene center",
+      position: point,
+    };
+    updated.landmarks.push(site);
+  }
+  if (!subject) {
+    subject = {
+      ...actor,
+      id: "subject-" + id,
+      role: "suspect",
+      name: "Subject",
+      keyframes: [{ ...point, t: 0, yaw: 0 }],
+    };
+    updated.actors.push(subject);
+  }
   const camera =
     kind === "Camera"
       ? {
@@ -87,10 +111,13 @@ export function place(
         }
       : undefined;
   const claim: Claim = {
-    ...q,
+    claim_type: "observation",
+    transport_mode: "walk",
+    confidence: 1,
+    is_hard_evidence: !!camera,
     id,
-    actor_id: target?.id ?? q.actor_id,
-    landmark_id: target?.id ?? q.landmark_id,
+    actor_id: subject.id,
+    landmark_id: site.id,
     source_id: id,
     source_name: name,
     source_type: camera ? "camera" : "witness",

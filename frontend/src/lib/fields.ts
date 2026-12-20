@@ -4,10 +4,10 @@ import { interpolateKeyframes } from "./raycastClient";
 import { vector } from "./optics";
 import type { buildWorld } from "./world";
 
-export function direction(c: Camera) {
+export function direction(c: Camera, out = new T.Vector3()) {
   const pitch = (c.pitch * Math.PI) / 180,
     yaw = (c.yaw * Math.PI) / 180;
-  return new T.Vector3(
+  return out.set(
     Math.sin(yaw) * Math.cos(pitch),
     Math.sin(pitch),
     -Math.cos(yaw) * Math.cos(pitch),
@@ -33,7 +33,27 @@ export function frustum(c: Camera) {
   }
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
-  return new T.LineSegments(
+  const cone = new T.ConeGeometry(
+    Math.sin(angle) * c.range_m,
+    Math.cos(angle) * c.range_m,
+    48,
+    1,
+    true,
+  );
+  cone.translate(0, (-Math.cos(angle) * c.range_m) / 2, 0);
+  const surface = new T.Mesh(
+    cone,
+    new T.MeshBasicMaterial({
+      color: 0x48bfff,
+      transparent: true,
+      opacity: 0.052,
+      depthWrite: false,
+      side: T.DoubleSide,
+    }),
+  );
+  surface.position.copy(a);
+  surface.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), v);
+  const frame = new T.LineSegments(
     g,
     new T.LineBasicMaterial({
       color: 0x6acbff,
@@ -41,6 +61,8 @@ export function frustum(c: Camera) {
       opacity: 0.6,
     }),
   );
+  frame.add(surface);
+  return frame;
 }
 
 // Test the same open segment and yaw convention as the CPU raycaster at each surface fragment.
@@ -153,7 +175,7 @@ export function viewshed(
       limits.set(-1, 1e6);
       if (camera) {
         limits.set(Math.cos((camera.fov * Math.PI) / 360), camera.range_m);
-        axis.copy(direction(camera));
+        direction(camera, axis);
       }
       c.dynamic_occluders.forEach((o, i) => {
         const k = interpolateKeyframes(o.keyframes, t);
@@ -175,22 +197,28 @@ export function reachability(k: KinematicProof, step: number) {
   );
   g.index = plane.index;
   g.setAttribute("position", plane.getAttribute("position"));
+  plane.dispose();
   g.setAttribute(
     "cell",
     new T.InstancedBufferAttribute(new Float32Array(k.reach.flat()), 4),
   );
   g.instanceCount = k.reach.length;
-  const budget = new T.Vector2();
+  const budget = new T.Vector2(),
+    pulse = { value: 0 };
   const mesh = new T.Mesh(
     g,
     new T.ShaderMaterial({
-      uniforms: { budget: { value: budget } },
+      uniforms: { budget: { value: budget }, pulse },
       transparent: true,
       depthWrite: false,
-      vertexShader: `attribute vec4 cell;uniform vec2 budget;varying vec4 tint;
+      vertexShader: `attribute vec4 cell;uniform vec2 budget;uniform float pulse;varying vec4 tint;
  void main(){vec2 delta=budget-cell.zw;
- tint=delta.x>=0.?vec4(.09,.8,1.,.62):vec4(1.,.33,.55,.65);
- if(max(delta.x,delta.y)<0.)tint.a=0.;
+ if(delta.x>=0.0 && delta.y>=0.0){
+ tint=vec4(0.18,1.0,0.68,0.82);
+ tint.rgb*=1.18+.14*sin(pulse);
+ }else if(delta.x>=0.)tint=vec4(.09,.8,1.,.62);
+ else if(delta.y>=0.)tint=vec4(1.,.33,.55,.65);
+ else tint=vec4(0.);
  gl_Position=projectionMatrix*modelViewMatrix*vec4(position+vec3(cell.x,.09,cell.y),1.);}`,
       fragmentShader: "varying vec4 tint;void main(){gl_FragColor=tint;}",
     }),
@@ -198,7 +226,8 @@ export function reachability(k: KinematicProof, step: number) {
   mesh.frustumCulled = false;
   return {
     mesh,
-    update(t: number) {
+    update(t: number, seconds = 0) {
+      pulse.value = seconds * 3;
       budget.set(
         t < k.t1_interval[0] ? -1e6 : (t - k.t1_interval[0]) * k.max_speed_mps,
         t > k.t2_interval[1] ? -1e6 : (k.t2_interval[1] - t) * k.max_speed_mps,

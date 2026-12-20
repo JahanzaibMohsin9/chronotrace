@@ -1,3 +1,4 @@
+import type { Facades } from "./facades";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { ForensicCase, Obstacle, Actor, DynamicOccluder } from "./types";
@@ -12,7 +13,14 @@ export function disposeTree(root: T.Object3D) {
       if (!(o instanceof T.Sprite)) geometry.add(o.geometry);
       for (const m of [o.material].flat()) {
         materials.add(m);
-        if (m.map) textures.add(m.map);
+        for (const texture of [
+          m.map,
+          m.normalMap,
+          m.roughnessMap,
+          m.bumpMap,
+          m.envMap,
+        ])
+          if (texture && !texture.userData.facade) textures.add(texture);
       }
     }
     if (o instanceof T.Light) o.dispose();
@@ -88,8 +96,15 @@ class Batch {
   finish(parent: T.Object3D, glow = false) {
     if (!this.parts.length) return;
     const material = glow
-      ? new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
-      : new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.67 });
+      ? new T.MeshBasicMaterial({
+          vertexColors: true,
+          color: new T.Color(2.15, 2.15, 2.15),
+        })
+      : new T.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.49,
+          metalness: 0.22,
+        });
     const mesh = new T.Mesh(mergeGeometries(this.parts), material);
     this.parts.forEach((g) => g.dispose());
     this.parts = [];
@@ -99,6 +114,22 @@ class Batch {
   }
 }
 
+let grain: HTMLCanvasElement | undefined;
+function noiseTile() {
+  if (grain) return grain;
+  grain = document.createElement("canvas");
+  grain.width = grain.height = 128;
+  const ctx = grain.getContext("2d")!,
+    pixels = ctx.createImageData(128, 128),
+    rand = noise();
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const value = rand() > 0.5 ? 255 : 0;
+    pixels.data.fill(value, i, i + 3);
+    pixels.data[i + 3] = rand() * 13;
+  }
+  ctx.putImageData(pixels, 0, 0);
+  return grain;
+}
 function ground(
   c: ForensicCase,
   world: T.Group,
@@ -303,12 +334,8 @@ function ground(
       ctx.restore();
     }
     ctx.resetTransform();
-    const pixels = ctx.getImageData(0, 0, 2048, 2048);
-    for (let i = 0; i < pixels.data.length; i += 4) {
-      const value = (rand() - 0.5) * 22;
-      for (let j = 0; j < 3; j++) pixels.data[i + j] += value;
-    }
-    ctx.putImageData(pixels, 0, 0);
+    ctx.fillStyle = ctx.createPattern(noiseTile(), "repeat")!;
+    ctx.fillRect(0, 0, 2048, 2048);
   });
   const floor = new T.Mesh(
     new T.PlaneGeometry(w, d),
@@ -327,6 +354,7 @@ function structure(
   props: Batch,
   lights: Batch,
   rand: () => number,
+  facades: Facades,
 ) {
   const { width: w, height: h, depth: d } = o.size,
     { x, z } = o.center,
@@ -337,7 +365,7 @@ function structure(
       depth: h,
       bevelEnabled: false,
     }).rotateX(-Math.PI / 2);
-    const mat = new T.MeshStandardMaterial({ color: "#465c76" });
+    const mat = facades.material(geo, "stone", "#627793");
     mat.onBeforeCompile = (s) => {
       s.vertexShader =
         "varying vec3 vLocal; varying float facing;\n" +
@@ -365,11 +393,22 @@ function structure(
   }
   const tower = o.kind === "building",
     garage = o.id === "BLDG_GARAGE";
+  const geo = new T.BoxGeometry(w, h, d);
+  const finish =
+    o.id === "BLDG_WAREHOUSE"
+      ? "brick"
+      : o.id === "PART_MARBLE"
+        ? "marble"
+        : "stone";
   const mesh = new T.Mesh(
-    new T.BoxGeometry(w, h, d),
-    new T.MeshStandardMaterial({
-      color: tower ? o.color : o.kind === "hedge" ? "#578548" : "#92a3b7",
-    }),
+    geo,
+    o.kind === "hedge"
+      ? new T.MeshStandardMaterial({ color: "#578548" })
+      : facades.material(
+          geo,
+          finish,
+          finish === "stone" && tower ? o.color : "#ffffff",
+        ),
   );
   mesh.position.set(x, y - h / 2, z);
   mesh.castShadow = mesh.receiveShadow = true;
@@ -390,6 +429,7 @@ function structure(
   for (let f = 0; f < floors; f++) {
     const level = o.base_y + (f * h) / floors;
     props.box(trim, x, level + 0.17, z, w + 0.16, 0.24, d + 0.16);
+    if (f === 0 && finish === "brick") continue;
     for (const axis of [0, 1])
       for (const side of [-1, 1]) {
         const length = axis ? d : w,
@@ -473,6 +513,12 @@ function body(a: Actor | DynamicOccluder, sensor: boolean) {
       part.box("#b6c5d5", -4.22, 1.51, 0, 2.04, 2.28, 2.62);
       part.box("#162433", -4.51, 2.01, 0, 1.5, 0.88, 2.65);
       for (const s of [-1, 1]) {
+        if (a.kind === "bus") {
+          part.box("#142736", 1.05, 2.36, s * 1.4, 8.32, 1.26, 0.035);
+          for (let j = -2; j < 5; j++)
+            part.box("#7191a8", j, 2.36, s * 1.43, 0.065, 1.28, 0.035);
+          continue;
+        }
         part.box("#125486", 1.05, 1.45, s * 1.4, 8.4, 0.39, 0.018);
         for (let j = -3; j < 5; j++)
           part.box("#99acc2", j + 0.4, 2.41, s * 1.4, 0.046, 1.84, 0.02);
@@ -533,6 +579,10 @@ function body(a: Actor | DynamicOccluder, sensor: boolean) {
         0.48,
       );
     }
+  } else if (a.id === "LATCH") {
+    part.box("#8997aa", 0, 0.82, 0, 0.16, 1.64, 0.18);
+    part.box("#303947", 0, 1.45, 0, 0.32, 0.38, 0.28);
+    lit.box("#ffb950", 0, 1.52, 0.15, 0.16, 0.04, 0.03);
   } else {
     root.scale.setScalar(a.height / 1.8);
     part.add(
@@ -628,7 +678,7 @@ function body(a: Actor | DynamicOccluder, sensor: boolean) {
   };
 }
 
-export function buildWorld(c: ForensicCase) {
+export function buildWorld(c: ForensicCase, facades: Facades) {
   const world = new T.Group(),
     props = new Batch(),
     lights = new Batch(),
@@ -636,7 +686,7 @@ export function buildWorld(c: ForensicCase) {
     glare = halo();
   const floor = ground(c, world, props, lights, glare);
   const shells = c.obstacles.map((o) =>
-    structure(o, world, props, lights, rand),
+    structure(o, world, props, lights, rand, facades),
   );
   const details = [props.finish(world), lights.finish(world, true)];
   const bodies = new Map(
@@ -652,14 +702,28 @@ export function buildWorld(c: ForensicCase) {
   const sun = new T.DirectionalLight(0xffefdb, 2.05);
   const b = c.bounds,
     span = Math.max(b.max_x - b.min_x, b.max_z - b.min_z);
-  sun.position.set(-35, 60, 35);
+  const height = Math.max(
+      0,
+      ...c.obstacles.map((o) => o.size.height + o.base_y),
+    ),
+    radius = Math.hypot(span, span, height) * 0.51;
+  sun.target.position.set(
+    (b.max_x + b.min_x) / 2,
+    height / 2,
+    (b.max_z + b.min_z) / 2,
+  );
+  world.add(sun.target);
+  sun.position
+    .set(-35, 60, 35)
+    .setLength(radius * 2)
+    .add(sun.target.position);
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, {
-    left: -span * 0.61,
-    right: span * 0.61,
-    top: span * 0.61,
-    bottom: -span * 0.61,
-    far: span + 150,
+    left: -radius,
+    right: radius,
+    top: radius,
+    bottom: -radius,
+    far: radius * 3.1,
   });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.mapSize.set(2048, 2048);
@@ -674,7 +738,7 @@ export function buildWorld(c: ForensicCase) {
     vertexShader:
       "varying vec3 n,v; void main(){vec4 p=modelViewMatrix*vec4(position,1.);v=-p.xyz;n=normalMatrix*normal;gl_Position=projectionMatrix*p;}",
     fragmentShader:
-      "varying vec3 n,v;void main(){float f=pow(1.-abs(dot(normalize(n),normalize(v))),2.);gl_FragColor=vec4(.22,.76,1.,.055+.35*f+.06*step(.65,fract(gl_FragCoord.y*.25)));}",
+      "varying vec3 n,v;void main(){float f=pow(1.-abs(dot(normalize(n),normalize(v))),2.);gl_FragColor=vec4(.22,.76+.54*f,1.+f,.055+.35*f+.06*step(.65,fract(gl_FragCoord.y*.25)));}",
   });
   const original = new Map<T.Mesh, T.Material | T.Material[]>();
   const edges = new T.Group(),
@@ -702,6 +766,7 @@ export function buildWorld(c: ForensicCase) {
     edges.visible = on;
     for (const [m, mat] of original) {
       m.material = on ? ghost : mat;
+      m.renderOrder = on ? 2 : 0;
       m.castShadow = !on;
     }
     details.forEach((m) => {

@@ -5,6 +5,11 @@ export const vector = (v: Vec3) => new T.Vector3(v.x, v.y, v.z);
 export const clear = "#4affc1",
   blocked = "#ff525e";
 const up = new T.Vector3(0, 1, 0);
+const hitPosition = new T.Vector3(),
+  relative = new T.Vector3(),
+  normal = new T.Vector3(),
+  edge = new T.Vector3(),
+  aim = new T.Vector3();
 export function ray(c: ForensicCase, p: RayHitProof, glare: T.Texture) {
   const group = new T.Group(),
     line = new T.Group();
@@ -57,6 +62,8 @@ export function ray(c: ForensicCase, p: RayHitProof, glare: T.Texture) {
     hit = flash();
   line.add(pulse);
   group.add(line, marker, hit, eye, target);
+  group.traverse((o) => (o.renderOrder = 10));
+  marker.material.color.multiplyScalar(3);
   const claim = c.claims.find((q) => q.id === p.claim_id);
   const actor = claim?.observer_id;
   const temp = new T.Vector3();
@@ -68,12 +75,12 @@ export function ray(c: ForensicCase, p: RayHitProof, glare: T.Texture) {
       c.dynamic_occluders,
       t,
     );
-    const end = live.hitPoint ? vector(live.hitPoint) : b,
+    const end = live.hitPoint ? hitPosition.copy(live.hitPoint) : b,
       color = live.hitPoint ? blocked : clear;
     const length = a.distanceTo(end),
       dir = temp.subVectors(end, a).normalize();
     for (const m of layers) {
-      m.material.color.set(color);
+      m.material.color.set(color).multiplyScalar(2.9);
       m.position.lerpVectors(a, end, 0.5);
       m.scale.y = length;
       m.quaternion.setFromUnitVectors(up, dir);
@@ -89,23 +96,19 @@ export function ray(c: ForensicCase, p: RayHitProof, glare: T.Texture) {
       const size = obs?.size ?? dyn!.size,
         center = obs?.center ?? k!,
         yaw = k?.yaw ?? 0;
-      const local = end
-        .clone()
-        .sub(
-          new T.Vector3(
-            center.x,
-            (obs?.base_y ?? k!.y) + size.height / 2,
-            center.z,
-          ),
+      const local = relative
+        .set(
+          end.x - center.x,
+          end.y - (obs?.base_y ?? k!.y) - size.height / 2,
+          end.z - center.z,
         )
         .applyAxisAngle(up, yaw);
-      const index = [
-        Math.abs(local.x / size.width),
-        Math.abs(local.y / size.height),
-        Math.abs(local.z / size.depth),
-      ];
-      const i = index.indexOf(Math.max(...index));
-      const normal = new T.Vector3()
+      const x = Math.abs(local.x / size.width),
+        y = Math.abs(local.y / size.height),
+        z = Math.abs(local.z / size.depth);
+      const i = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+      normal
+        .set(0, 0, 0)
         .setComponent(i, Math.sign(local.getComponent(i)))
         .applyAxisAngle(up, -yaw);
       if (
@@ -116,7 +119,7 @@ export function ray(c: ForensicCase, p: RayHitProof, glare: T.Texture) {
         const points = obs.footprint;
         points.forEach((a, i) => {
           const b = points[(i + 1) % points.length],
-            v = new T.Vector3(b.z - a.z, 0, a.x - b.x);
+            v = edge.set(b.z - a.z, 0, a.x - b.x);
           if (!v.lengthSq()) return;
           v.normalize();
           const dist = Math.abs(v.x * (end.x - a.x) + v.z * (end.z - a.z));
@@ -127,8 +130,8 @@ export function ray(c: ForensicCase, p: RayHitProof, glare: T.Texture) {
         });
       }
       marker.position.copy(end).addScaledVector(normal, 0.09);
-      marker.lookAt(marker.position.clone().add(normal));
-      hit.material.color.set(color);
+      marker.lookAt(aim.copy(marker.position).add(normal));
+      hit.material.color.set(color).multiplyScalar(3);
       hit.position.copy(marker.position);
       hit.scale.setScalar(3 + Math.sin(phase * 6.28));
     }
