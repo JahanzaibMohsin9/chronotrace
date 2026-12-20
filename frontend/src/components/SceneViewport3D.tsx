@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
@@ -47,7 +47,96 @@ interface ProjectedTag {
   visible: boolean;
 }
 
-function createCylinderBetween(
+const ORBIT_FOV = 50;
+const POV_FOV = 60;
+const CAMERA_TWEEN_MS = 600;
+const OBSTACLE_OPACITY = 0.94;
+const OBSTACLE_OPACITY_XRAY = 0.14;
+const OBSTACLE_OPACITY_XRAY_POV = 0.07;
+/** Actors closer than this (horizontally) to the POV eye are hidden so the
+ * witness's own body does not block the first-person view. */
+const POV_SELF_HIDE_RADIUS_M = 1.5;
+/** The POV sightline beam starts this far ahead of the eye. */
+const POV_BEAM_START_M = 1.5;
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * GPU resources reused across frames. Anything listed in `keep` is never
+ * disposed by `disposeObject3D`; everything else is.
+ */
+interface SharedFx {
+  unitCylinder: THREE.CylinderGeometry;
+  unitSphere: THREE.SphereGeometry;
+  materials: Map<string, THREE.MeshBasicMaterial>;
+  keep: Set<object>;
+}
+
+function createSharedFx(): SharedFx {
+  const unitCylinder = new THREE.CylinderGeometry(1, 1, 1, 12, 1);
+  const unitSphere = new THREE.SphereGeometry(1, 18, 18);
+  return {
+    unitCylinder,
+    unitSphere,
+    materials: new Map(),
+    keep: new Set<object>([unitCylinder, unitSphere]),
+  };
+}
+
+function basicMaterial(
+  fx: SharedFx,
+  color: string,
+  opacity: number,
+  depthTest = true
+): THREE.MeshBasicMaterial {
+  const key = `${color}|${opacity}|${depthTest}`;
+  let mat = fx.materials.get(key);
+  if (!mat) {
+    mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: opacity < 1,
+      opacity,
+      depthTest,
+    });
+    fx.materials.set(key, mat);
+    fx.keep.add(mat);
+  }
+  return mat;
+}
+
+function disposeMaterial(mat: THREE.Material | THREE.Material[], keep: Set<object>) {
+  for (const m of Array.isArray(mat) ? mat : [mat]) {
+    if (!keep.has(m)) m.dispose();
+  }
+}
+
+/** Dispose every geometry and material under `root` that is not shared. */
+function disposeObject3D(root: THREE.Object3D, keep: Set<object>) {
+  root.traverse((obj) => {
+    const withGeo = obj as THREE.Mesh | THREE.Line;
+    if (withGeo.geometry && !keep.has(withGeo.geometry)) {
+      withGeo.geometry.dispose();
+    }
+    if (withGeo.material) disposeMaterial(withGeo.material, keep);
+  });
+}
+
+function clearGroup(group: THREE.Group, keep: Set<object>) {
+  for (const child of group.children) disposeObject3D(child, keep);
+  group.clear();
+}
+
+function applyObstacleOpacity(meshes: THREE.Mesh[], opacity: number) {
+  for (const mesh of meshes) {
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    mat.opacity = opacity;
+    mat.depthWrite = opacity >= OBSTACLE_OPACITY;
+    mat.needsUpdate = true;
+  }
+}
+
+function createBeam(
+  fx: SharedFx,
   p1: THREE.Vector3,
   p2: THREE.Vector3,
   radius: number,
@@ -55,14 +144,47 @@ function createCylinderBetween(
 ): THREE.Mesh {
   const dir = new THREE.Vector3().subVectors(p2, p1);
   const len = Math.max(dir.length(), 0.001);
-  const geo = new THREE.CylinderGeometry(radius, radius, len, 10, 1);
-  const mesh = new THREE.Mesh(geo, material);
+  const mesh = new THREE.Mesh(fx.unitCylinder, material);
+  mesh.scale.set(radius, len, radius);
   mesh.position.copy(p1).add(p2).multiplyScalar(0.5);
-  mesh.quaternion.setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0),
-    dir.clone().normalize()
-  );
+  mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
   return mesh;
+}
+
+function createBall(
+  fx: SharedFx,
+  pos: THREE.Vector3,
+  radius: number,
+  material: THREE.Material
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(fx.unitSphere, material);
+  mesh.scale.setScalar(radius);
+  mesh.userData.baseScale = radius;
+  mesh.position.copy(pos);
+  return mesh;
+}
+
+interface CameraTween {
+  start: number;
+  duration: number;
+  fromPos: THREE.Vector3;
+  toPos: THREE.Vector3;
+  fromQuat: THREE.Quaternion;
+  toQuat: THREE.Quaternion;
+  fromFov: number;
+  toFov: number;
+  onDone?: () => void;
+}
+
+function easeInOutCubic(k: number): number {
+  return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
 }
 
 function createTruckGroup(
@@ -240,6 +362,10 @@ export default function SceneViewport3D({
   const routesGroupRef = useRef<THREE.Group | null>(null);
   const groundMeshRef = useRef<THREE.Mesh | null>(null);
   const pulseMeshesRef = useRef<THREE.Mesh[]>([]);
+  const fxRef = useRef<SharedFx | null>(null);
+  const tweenRef = useRef<CameraTween | null>(null);
+  /** Identifies the sightline the POV camera is currently aimed along. */
+  const povKeyRef = useRef<string | null>(null);
 
   const [tags, setTags] = useState<ProjectedTag[]>([]);
   const [livePovInfo, setLivePovInfo] = useState<{
@@ -260,28 +386,78 @@ export default function SceneViewport3D({
     xRayMode,
     highlightedKinematic,
     pinMoveClaimId,
+    onRepositionWitnessPin,
   });
-  stateRef.current = {
-    caseData,
-    report,
-    currentTimeSec,
-    povClaimId,
-    xRayMode,
-    highlightedKinematic,
-    pinMoveClaimId,
+  // Keep the latest props available to the long-lived render loop and DOM
+  // listeners without re-creating the WebGL context.
+  useLayoutEffect(() => {
+    stateRef.current = {
+      caseData,
+      report,
+      currentTimeSec,
+      povClaimId,
+      xRayMode,
+      highlightedKinematic,
+      pinMoveClaimId,
+      onRepositionWitnessPin,
+    };
+  });
+
+  // Move the camera to a pose, easing unless instant or reduced motion.
+  const startCameraTween = (
+    toPos: THREE.Vector3,
+    lookAt: THREE.Vector3,
+    toFov: number,
+    onDone?: () => void,
+    instant = false
+  ) => {
+    const cam = cameraRef.current;
+    if (!cam) return;
+    const toQuat = new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().lookAt(toPos, lookAt, cam.up)
+    );
+    if (instant || prefersReducedMotion()) {
+      tweenRef.current = null;
+      cam.position.copy(toPos);
+      cam.quaternion.copy(toQuat);
+      cam.fov = toFov;
+      cam.updateProjectionMatrix();
+      onDone?.();
+      return;
+    }
+    tweenRef.current = {
+      start: performance.now(),
+      duration: CAMERA_TWEEN_MS,
+      fromPos: cam.position.clone(),
+      toPos: toPos.clone(),
+      fromQuat: cam.quaternion.clone(),
+      toQuat,
+      fromFov: cam.fov,
+      toFov,
+      onDone,
+    };
   };
 
-  // Helper to reset camera to optimal overview angle for active case
-  const resetOrbitCamera = () => {
-    const cam = cameraRef.current;
+  // Return to the overview angle for the active case.
+  const resetOrbitCamera = (animated: boolean) => {
     const ctrl = controlsRef.current;
-    if (!cam || !ctrl) return;
+    if (!cameraRef.current || !ctrl) return;
     const span =
       stateRef.current.caseData.category === "outdoor_street" ? 72 : 46;
-    cam.position.set(-span * 0.65, span * 0.68, span * 0.82);
-    ctrl.target.set(0, 2, 0);
-    ctrl.enabled = true;
-    ctrl.update();
+    const toPos = new THREE.Vector3(-span * 0.65, span * 0.68, span * 0.82);
+    const target = new THREE.Vector3(0, 2, 0);
+    ctrl.enabled = false;
+    startCameraTween(
+      toPos,
+      target,
+      ORBIT_FOV,
+      () => {
+        ctrl.target.copy(target);
+        ctrl.enabled = true;
+        ctrl.update();
+      },
+      !animated
+    );
   };
 
   // 1. Initialize WebGLRenderer, Scene, Camera, Lighting, Animation Loop
@@ -294,8 +470,11 @@ export default function SceneViewport3D({
     scene.fog = new THREE.FogExp2("#050811", 0.0042);
     sceneRef.current = scene;
 
+    const fx = createSharedFx();
+    fxRef.current = fx;
+
     const camera = new THREE.PerspectiveCamera(
-      50,
+      ORBIT_FOV,
       Math.max(el.clientWidth, 1) / Math.max(el.clientHeight, 1),
       0.15,
       500
@@ -343,7 +522,8 @@ export default function SceneViewport3D({
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     const onPointerDown = (ev: MouseEvent) => {
-      const { pinMoveClaimId: moveId } = stateRef.current;
+      const { pinMoveClaimId: moveId, onRepositionWitnessPin: onMove } =
+        stateRef.current;
       if (!moveId || !groundMeshRef.current || !cameraRef.current) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
@@ -352,7 +532,7 @@ export default function SceneViewport3D({
       const hits = raycaster.intersectObject(groundMeshRef.current);
       if (hits.length > 0) {
         const pt = hits[0].point;
-        onRepositionWitnessPin(moveId, {
+        onMove(moveId, {
           x: Number(pt.x.toFixed(2)),
           y: 1.65,
           z: Number(pt.z.toFixed(2)),
@@ -381,14 +561,28 @@ export default function SceneViewport3D({
       animId = requestAnimationFrame(animate);
       const elapsed = clock.getElapsedTime();
 
-      if (controlsRef.current && controlsRef.current.enabled) {
+      const tween = tweenRef.current;
+      if (tween) {
+        const k = Math.min(1, (performance.now() - tween.start) / tween.duration);
+        const e = easeInOutCubic(k);
+        camera.position.lerpVectors(tween.fromPos, tween.toPos, e);
+        camera.quaternion.slerpQuaternions(tween.fromQuat, tween.toQuat, e);
+        camera.fov = tween.fromFov + (tween.toFov - tween.fromFov) * e;
+        camera.updateProjectionMatrix();
+        if (k >= 1) {
+          tweenRef.current = null;
+          tween.onDone?.();
+        }
+      } else if (controlsRef.current && controlsRef.current.enabled) {
         controlsRef.current.update();
       }
 
-      // Pulse crimson impact rings
-      const scale = 1.0 + 0.25 * Math.sin(elapsed * 5.2);
+      // Pulse impact markers around their base size
+      const pulse = prefersReducedMotion()
+        ? 1
+        : 1.0 + 0.25 * Math.sin(elapsed * 5.2);
       for (const m of pulseMeshesRef.current) {
-        m.scale.set(scale, scale, scale);
+        m.scale.setScalar((m.userData.baseScale ?? 1) * pulse);
       }
 
       renderer.render(scene, camera);
@@ -453,19 +647,27 @@ export default function SceneViewport3D({
       ro.disconnect();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       controls.dispose();
+      disposeObject3D(scene, new Set());
+      for (const res of fx.keep) (res as { dispose: () => void }).dispose();
+      fxRef.current = null;
       renderer.dispose();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 2. Rebuild Static 3D Scene Geometry when caseData changes
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene) return;
+    const fx = fxRef.current;
+    if (!scene || !fx) return;
 
-    // Remove previous case world group
+    // Remove and free the previous case world
     const existing = scene.getObjectByName("CASE_WORLD");
-    if (existing) scene.remove(existing);
+    if (existing) {
+      scene.remove(existing);
+      disposeObject3D(existing, fx.keep);
+    }
+    pulseMeshesRef.current = [];
+    povKeyRef.current = null;
 
     const world = new THREE.Group();
     world.name = "CASE_WORLD";
@@ -554,7 +756,7 @@ export default function SceneViewport3D({
         roughness: obs.kind === "hedge" ? 0.9 : 0.65,
         metalness: obs.kind === "building" ? 0.25 : 0.1,
         transparent: true,
-        opacity: 0.95,
+        opacity: OBSTACLE_OPACITY,
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(
@@ -651,21 +853,28 @@ export default function SceneViewport3D({
     world.add(routesGroup);
     routesGroupRef.current = routesGroup;
 
-    resetOrbitCamera();
+    resetOrbitCamera(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuild only when the case changes
   }, [caseData]);
 
-  // 3. Apply X-Ray Wireframe Mode dynamically without rebuilding scene
+  // 3. Apply X-ray transparency without rebuilding the scene
   useEffect(() => {
-    for (const mesh of obstacleMeshesRef.current) {
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      mat.opacity = xRayMode ? 0.14 : 0.94;
-      mat.depthWrite = !xRayMode;
-      mat.needsUpdate = true;
-    }
-  }, [xRayMode, caseData]);
+    applyObstacleOpacity(
+      obstacleMeshesRef.current,
+      !xRayMode
+        ? OBSTACLE_OPACITY
+        : povClaimId
+        ? OBSTACLE_OPACITY_XRAY_POV
+        : OBSTACLE_OPACITY_XRAY
+    );
+  }, [xRayMode, povClaimId, caseData]);
 
-  // 4. Update Animated Positions, 60fps Live Raycast Lasers, Navigable Paths, and Witness Eye POV Camera
+  // 4. Per-frame scene state: moving objects, live sightlines, routes and the
+  //    first-person witness camera.
   useEffect(() => {
+    const fx = fxRef.current;
+    if (!fx) return;
+
     // Move dynamic occluders
     for (const dyn of caseData.dynamic_occluders) {
       const grp = dynamicGroupsRef.current.get(dyn.id);
@@ -686,15 +895,15 @@ export default function SceneViewport3D({
       }
     }
 
-    // Rebuild Optical Sightline Lasers at currentTimeSec (live dynamic flipping!)
+    // Rebuild sightlines for the current time. Meshes share geometry and
+    // materials, so only per-frame line geometry needs freeing.
     const raysGroup = raysGroupRef.current;
     pulseMeshesRef.current = [];
     let activePovHud: typeof livePovInfo = null;
+    let povEye: THREE.Vector3 | null = null;
 
     if (raysGroup) {
-      while (raysGroup.children.length > 0) {
-        raysGroup.remove(raysGroup.children[0]);
-      }
+      clearGroup(raysGroup, fx.keep);
 
       const lmMap = new Map(caseData.landmarks.map((l) => [l.id, l]));
       const actorMap = new Map(caseData.actors.map((a) => [a.id, a]));
@@ -733,31 +942,35 @@ export default function SceneViewport3D({
         );
 
         const isPov = povClaimId === claim.id;
+        const isClear = liveRes.status === "CLEAR" || !liveRes.hitPoint;
         const vOrigin = new THREE.Vector3(origin.x, origin.y, origin.z);
         const vTarget = new THREE.Vector3(target.x, target.y, target.z);
+        const dir = new THREE.Vector3().subVectors(vTarget, vOrigin).normalize();
+        // In POV the camera sits at the eye, so start the beam ahead of it
+        // and skip the eye marker; otherwise they fill the whole frame.
+        const beamStart = isPov
+          ? vOrigin.clone().addScaledVector(dir, POV_BEAM_START_M)
+          : vOrigin;
 
-        // Draw observer eye sphere beacon
-        const eyeMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.32, 14, 14),
-          new THREE.MeshBasicMaterial({
-            color: liveRes.status === "CLEAR" ? "#10b981" : "#ef4444",
-          })
-        );
-        eyeMesh.position.copy(vOrigin);
-        raysGroup.add(eyeMesh);
-
-        if (liveRes.status === "CLEAR" || !liveRes.hitPoint) {
-          const beamMat = new THREE.MeshBasicMaterial({
-            color: "#10b981",
-            transparent: true,
-            opacity: isPov ? 0.95 : 0.78,
-          });
+        if (!isPov) {
           raysGroup.add(
-            createCylinderBetween(
+            createBall(
+              fx,
               vOrigin,
+              0.32,
+              basicMaterial(fx, isClear ? "#10b981" : "#ef4444", 1)
+            )
+          );
+        }
+
+        if (isClear || !liveRes.hitPoint) {
+          raysGroup.add(
+            createBeam(
+              fx,
+              beamStart,
               vTarget,
-              isPov ? 0.1 : 0.08,
-              beamMat
+              isPov ? 0.03 : 0.08,
+              basicMaterial(fx, "#10b981", isPov ? 0.95 : 0.78)
             )
           );
         } else {
@@ -766,62 +979,75 @@ export default function SceneViewport3D({
             liveRes.hitPoint.y,
             liveRes.hitPoint.z
           );
-          // Blazing crimson laser from eye -> exact 3D impact point
-          const hitBeamMat = new THREE.MeshBasicMaterial({
-            color: "#ef4444",
-            transparent: true,
-            opacity: 0.96,
-          });
           raysGroup.add(
-            createCylinderBetween(
-              vOrigin,
+            createBeam(
+              fx,
+              beamStart,
               vHit,
-              isPov ? 0.12 : 0.1,
-              hitBeamMat
+              isPov ? 0.03 : 0.1,
+              basicMaterial(fx, "#ef4444", 0.96)
             )
           );
 
-          // Glowing pulsing 3D impact burst sphere on wall / delivery truck!
-          const impactSphere = new THREE.Mesh(
-            new THREE.SphereGeometry(0.55, 18, 18),
-            new THREE.MeshBasicMaterial({
-              color: "#ff2a4b",
-              transparent: true,
-              opacity: 0.92,
-            })
-          );
-          impactSphere.position.copy(vHit);
-          raysGroup.add(impactSphere);
-          pulseMeshesRef.current.push(impactSphere);
-
-          // Faint dashed occluded continuation line behind the wall (visible in X-Ray mode!)
-          const ghostGeo = new THREE.BufferGeometry().setFromPoints([
+          // Pulsing impact marker on the occluding surface
+          // In POV the target lies directly behind the impact point, so make
+          // the marker see-through in X-ray or it hides the target.
+          const impact = createBall(
+            fx,
             vHit,
-            vTarget,
-          ]);
+            isPov ? 0.35 : 0.55,
+            basicMaterial(fx, "#ff2a4b", isPov && xRayMode ? 0.3 : 0.92)
+          );
+          raysGroup.add(impact);
+          pulseMeshesRef.current.push(impact);
+
+          // Dashed continuation behind the occluder
           const ghostLine = new THREE.Line(
-            ghostGeo,
+            new THREE.BufferGeometry().setFromPoints([vHit, vTarget]),
             new THREE.LineDashedMaterial({
               color: "#f87171",
               dashSize: 0.9,
               gapSize: 0.65,
               transparent: true,
-              opacity: xRayMode ? 0.85 : 0.32,
+              opacity: xRayMode ? 0.9 : 0.32,
+              depthTest: !xRayMode,
             })
           );
           ghostLine.computeLineDistances();
           raysGroup.add(ghostLine);
+
+          // In X-ray, make the hidden segment and target unmistakable
+          if (xRayMode) {
+            raysGroup.add(
+              createBeam(
+                fx,
+                vHit,
+                vTarget,
+                isPov ? 0.025 : 0.05,
+                basicMaterial(fx, "#f87171", 0.45, false)
+              )
+            );
+            const targetMarker = createBall(
+              fx,
+              vTarget,
+              isPov ? 0.7 : 0.6,
+              basicMaterial(fx, "#fbbf24", 0.85, false)
+            );
+            targetMarker.renderOrder = 10;
+            raysGroup.add(targetMarker);
+          }
         }
 
-        // If Witness Eye POV is active on this claim, snap camera directly to witness eye!
-        if (isPov && cameraRef.current && controlsRef.current) {
-          controlsRef.current.enabled = false;
-          // Offset camera 0.25m behind exact eye so we see the laser shooting straight ahead
-          const dir = new THREE.Vector3().subVectors(vTarget, vOrigin).normalize();
-          cameraRef.current.position
-            .copy(vOrigin)
-            .addScaledVector(dir, -0.35);
-          cameraRef.current.lookAt(vTarget);
+        if (isPov) {
+          povEye = vOrigin;
+          const key = `${claim.id}|${vOrigin.toArray().join(",")}|${vTarget
+            .toArray()
+            .join(",")}`;
+          if (povKeyRef.current !== key && controlsRef.current) {
+            povKeyRef.current = key;
+            controlsRef.current.enabled = false;
+            startCameraTween(vOrigin, vTarget, POV_FOV);
+          }
           activePovHud = {
             sourceName: claim.source_name,
             observerName: obsLm.name,
@@ -835,55 +1061,49 @@ export default function SceneViewport3D({
       }
     }
 
-    if (!povClaimId && controlsRef.current && !controlsRef.current.enabled) {
-      resetOrbitCamera();
+    // Hide the witness's own body while looking through their eyes
+    for (const grp of actorGroupsRef.current.values()) {
+      grp.visible =
+        !povEye ||
+        Math.hypot(grp.position.x - povEye.x, grp.position.z - povEye.z) >
+          POV_SELF_HIDE_RADIUS_M;
+    }
+
+    if (!povEye && povKeyRef.current !== null) {
+      povKeyRef.current = null;
+      resetOrbitCamera(true);
     }
     setLivePovInfo(activePovHud);
 
-    // Draw 3D Navigable A* Shortest-Path Ribbon vs Straight-Line Euclidean Shortcut!
+    // Navigable route vs. straight-line distance
     const routesGroup = routesGroupRef.current;
     if (routesGroup) {
-      while (routesGroup.children.length > 0) {
-        routesGroup.remove(routesGroup.children[0]);
-      }
+      clearGroup(routesGroup, fx.keep);
 
       const kinList: KinematicProof[] = highlightedKinematic
         ? [highlightedKinematic]
         : report?.kinematic_contradictions || [];
+      const navMat = basicMaterial(fx, "#f59e0b", 0.92);
 
       for (const kp of kinList) {
         if (kp.navigable_path.length < 2) continue;
 
-        // 1. Glowing Amber Navigable A* Path Ribbon around buildings/walls
-        const navMat = new THREE.MeshBasicMaterial({
-          color: "#f59e0b",
-          transparent: true,
-          opacity: 0.92,
-        });
         for (let i = 0; i < kp.navigable_path.length - 1; i++) {
           const a = kp.navigable_path[i];
           const b = kp.navigable_path[i + 1];
           const pA = new THREE.Vector3(a.x, 0.35, a.z);
           const pB = new THREE.Vector3(b.x, 0.35, b.z);
-          routesGroup.add(createCylinderBetween(pA, pB, 0.22, navMat));
-
-          const joint = new THREE.Mesh(
-            new THREE.SphereGeometry(0.28, 12, 12),
-            navMat
-          );
-          joint.position.copy(pA);
-          routesGroup.add(joint);
+          routesGroup.add(createBeam(fx, pA, pB, 0.22, navMat));
+          routesGroup.add(createBall(fx, pA, 0.28, navMat));
         }
 
-        // 2. Faint red-dashed "impossible Euclidean straight line through walls" comparison
         const first = kp.navigable_path[0];
         const last = kp.navigable_path[kp.navigable_path.length - 1];
-        const euclidGeo = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(first.x, 0.65, first.z),
-          new THREE.Vector3(last.x, 0.65, last.z),
-        ]);
         const euclidLine = new THREE.Line(
-          euclidGeo,
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(first.x, 0.65, first.z),
+            new THREE.Vector3(last.x, 0.65, last.z),
+          ]),
           new THREE.LineDashedMaterial({
             color: "#fb7185",
             dashSize: 1.2,
@@ -896,6 +1116,7 @@ export default function SceneViewport3D({
         routesGroup.add(euclidLine);
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- camera helpers read refs only
   }, [caseData, report, currentTimeSec, povClaimId, xRayMode, highlightedKinematic]);
 
   const activeProofForPov: RayHitProof | undefined = report?.optical_proofs.find(
@@ -940,23 +1161,28 @@ export default function SceneViewport3D({
       <div className="absolute left-3 top-3 z-20 flex flex-wrap items-center gap-2">
         <button
           onClick={onToggleXRay}
+          aria-label="Toggle X-ray"
+          aria-pressed={xRayMode}
           className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium backdrop-blur-md transition ${
             xRayMode
               ? "border-cyan-400 bg-cyan-500/20 text-cyan-200 shadow-[0_0_15px_rgba(34,211,238,0.25)]"
               : "border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-500"
           }`}
         >
-          <Layers className="h-3.5 w-3.5" />
-          {xRayMode ? "X-Ray Wireframe: ON" : "X-Ray Wireframe"}
+          <Layers className="h-3.5 w-3.5" aria-hidden />
+          <span className="hidden sm:inline">
+            {xRayMode ? "X-Ray Wireframe: ON" : "X-Ray Wireframe"}
+          </span>
         </button>
 
         {!povClaimId && (
           <button
-            onClick={resetOrbitCamera}
+            onClick={() => resetOrbitCamera(true)}
+            aria-label="Reset camera"
             className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 backdrop-blur-md transition hover:border-slate-500"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset Camera
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+            <span className="hidden sm:inline">Reset Camera</span>
           </button>
         )}
 
@@ -975,11 +1201,11 @@ export default function SceneViewport3D({
       <div className="pointer-events-none absolute right-3 top-3 z-20 rounded-lg border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 font-mono text-xs backdrop-blur-md">
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 animate-pulse rounded-full bg-cyan-400" />
-          <span className="text-slate-400">SCENE CLOCK</span>
+          <span className="hidden text-slate-400 sm:inline">SCENE CLOCK</span>
           <span className="font-bold text-cyan-300">
             {formatCaseTime(caseData.epoch_label, currentTimeSec)}
           </span>
-          <span className="text-[10px] text-slate-500">
+          <span className="hidden text-[10px] text-slate-500 md:inline">
             (T+{Math.round(currentTimeSec)}s)
           </span>
         </div>
