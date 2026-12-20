@@ -5,6 +5,7 @@ import { exhibit, type Views } from "@/lib/exhibit";
 import SceneBuilder, { place, type Placement } from "@/components/SceneBuilder";
 import { Blocks, Clapperboard, Undo2 } from "lucide-react";
 import Briefing, { briefing } from "@/components/Briefing";
+import Welcome from "@/components/Welcome";
 import HeaderBar from "@/components/HeaderBar";
 import SceneViewport3D from "@/components/SceneViewport3D";
 import TimelineScrubber from "@/components/TimelineScrubber";
@@ -51,9 +52,11 @@ export default function ChronoTraceStudioPage() {
     return () => cancelAnimationFrame(frame);
   }, [directing]);
   const [left, setLeft] = useState(false);
+  const [composeOnOpen, setComposeOnOpen] = useState(false);
   const [showRight, setRight] = useState<boolean | null>(null);
   const right = showRight ?? true;
   function toggle(side: boolean) {
+    setComposeOnOpen(false);
     setTour(null);
     setBuilder(false);
     setPlacement(null);
@@ -81,6 +84,18 @@ export default function ChronoTraceStudioPage() {
     useState<KinematicProof | null>(null);
   const [pinMoveClaimId, setPinMoveClaimId] = useState<string | null>(null);
   const [benchmarkOpen, setBenchmarkOpen] = useState<boolean>(false);
+
+  function startTour() {
+    setTour(0);
+    setPlacement(null);
+    setPinMoveClaimId(null);
+    setBuilder(false);
+    setIsPlaying(false);
+    setLeft(false);
+    setRight(false);
+    setPovClaimId(null);
+    setHighlightedKinematic(null);
+  }
 
   // Only the most recent analysis request may update the report: older
   // in-flight requests are aborted so a slow response cannot overwrite a newer one.
@@ -462,7 +477,8 @@ export default function ChronoTraceStudioPage() {
             {activeCase.attribution}
           </a>
         )}
-        <div className="actions">
+        {/* The Evidence drawer covers this corner, so hide these while it is open. */}
+        <div className="actions" hidden={left}>
           {!directing && (
             <button
               className="glass studio-btn"
@@ -484,17 +500,7 @@ export default function ChronoTraceStudioPage() {
             <button
               className="glass studio-btn"
               title="Director mode"
-              onClick={() => {
-                setTour(directing ? null : 0);
-                setPlacement(null);
-                setPinMoveClaimId(null);
-                setBuilder(false);
-                setIsPlaying(false);
-                setLeft(false);
-                setRight(false);
-                setPovClaimId(null);
-                setHighlightedKinematic(null);
-              }}
+              onClick={() => (directing ? setTour(null) : startTour())}
             >
               <Clapperboard />
               {directing ? "End briefing" : "Director"}
@@ -518,6 +524,17 @@ export default function ChronoTraceStudioPage() {
           )}
         </div>
         {shot && tour !== null && <Briefing shot={shot} t={tour} />}
+        <Welcome
+          ready={!!report && !analyzing && !apiError}
+          onTour={startTour}
+          onAddStatement={() => {
+            setTour(null);
+            setBuilder(false);
+            setRight(false);
+            setComposeOnOpen(true);
+            setLeft(true);
+          }}
+        />
         <SceneViewport3D
           tourFocus={shot?.focus}
           captureRef={captureRef}
@@ -566,6 +583,7 @@ export default function ChronoTraceStudioPage() {
                 setPovClaimId(null);
                 setPinMoveClaimId((cur) => (cur === id ? null : id));
               }}
+              startComposing={composeOnOpen}
               onJumpToTime={(t) => {
                 setIsPlaying(false);
                 setCurrentTimeSec(t);

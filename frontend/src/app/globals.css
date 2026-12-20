@@ -611,6 +611,9 @@ input:focus-visible {
   }
 }
 
+.actions[hidden] {
+  display: none;
+}
 .actions {
   position: absolute;
   display: flex;
@@ -907,5 +910,123 @@ input:focus-visible {
     font-size: 10px;
     gap: 5px;
     letter-spacing: 0;
+  }
+}
+
+/* First-visit welcome card */
+.welcome-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: radial-gradient(ellipse at center, #020a1699 0%, #020a16d9 75%);
+}
+.welcome {
+  width: min(560px, 100%);
+  padding: 26px 28px 22px;
+  border-radius: 16px;
+  background: linear-gradient(150deg, #071524f7, #0d1b2cf2);
+  box-shadow: 0 24px 60px #01060eaa;
+}
+.welcome-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 11px var(--font-mono);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.welcome h2 {
+  margin: 10px 0 10px;
+  font-size: clamp(21px, 2.3vw, 28px);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--color-ink);
+}
+.welcome p {
+  font-size: var(--text-body);
+  line-height: 1.6;
+  color: #c3d3e4;
+}
+.welcome ul {
+  margin: 14px 0 20px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+.welcome li {
+  display: flex;
+  gap: 8px;
+}
+.welcome li:before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--color-valid);
+  box-shadow: 0 0 8px var(--color-valid);
+}
+.welcome li b {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.welcome-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #03141f;
+  background: var(--color-accent);
+  box-shadow: 0 0 22px #68ddff55;
+  transition:
+    filter 0.15s,
+    box-shadow 0.15s;
+}
+.welcome-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 0 28px #68ddff88;
+}
+.welcome-primary:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+.welcome-skip {
+  margin-left: auto;
+  padding: 6px 2px;
+  font-size: 13px;
+  color: var(--color-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.welcome-skip:hover {
+  color: var(--color-ink);
+}
+@media (max-width: 560px) {
+  .welcome {
+    padding: 20px 18px 18px;
+  }
+  .welcome-primary,
+  .welcome-actions .studio-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .welcome-skip {
+    margin: 0 auto;
   }
 }

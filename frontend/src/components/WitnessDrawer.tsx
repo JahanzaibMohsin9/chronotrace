@@ -19,7 +19,13 @@ import type {
   ExtractStatementResponse,
   ForensicCase,
 } from "@/lib/types";
-import { type Stage, extractStatementApi, formatCaseTime } from "@/lib/api";
+import {
+  MAX_STATEMENT_CHARS,
+  MAX_UPLOAD_BYTES,
+  type Stage,
+  extractStatementApi,
+  formatCaseTime,
+} from "@/lib/api";
 
 interface WitnessDrawerProps {
   onLog: (c: ForensicCase) => void;
@@ -34,6 +40,8 @@ interface WitnessDrawerProps {
   pinMoveClaimId: string | null;
   onStartPinMove: (claimId: string) => void;
   onJumpToTime: (t: number) => void;
+  // Opens the statement composer on mount, e.g. from the welcome card.
+  startComposing?: boolean;
 }
 
 function renderHighlightedText(raw: string, quote: string): React.ReactNode {
@@ -64,8 +72,9 @@ export default function WitnessDrawer({
   pinMoveClaimId,
   onStartPinMove,
   onJumpToTime,
+  startComposing = false,
 }: WitnessDrawerProps) {
-  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(startComposing);
   const [authorName, setAuthorName] = useState("New witness");
   const [sourceType, setSourceType] = useState<
     "witness" | "suspect" | "sensor"
@@ -129,6 +138,11 @@ export default function WitnessDrawer({
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setErrMsg("The photo is larger than 6 MB. Use a smaller image.");
+      e.target.value = "";
+      return;
+    }
     setImageName(file.name);
     const reader = new FileReader();
     reader.onload = () => {
@@ -355,6 +369,7 @@ export default function WitnessDrawer({
 
               <textarea
                 rows={3}
+                maxLength={MAX_STATEMENT_CHARS}
                 value={statementText}
                 onChange={(e) => setStatementText(e.target.value)}
                 placeholder="Type a plain-English witness statement mentioning landmarks & times..."
