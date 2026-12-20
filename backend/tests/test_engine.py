@@ -10,12 +10,14 @@ from app.solver import analyze_case
 client = TestClient(app)
 
 
-def test_25_case_benchmark_100_percent():
+def test_50_case_benchmark():
     report = run_benchmark_suite()
     failed = [r for r in report.results if not r.passed]
-    assert report.total_cases == 25
-    assert report.passed_cases == 25, f"Failed benchmark cases: {failed}"
+    assert report.total_cases == 50
+    assert report.passed_cases == 50, f"Failed benchmark cases: {failed}"
     assert report.control_false_positive_rate_pct == 0.0
+    assert report.control_count >= 15
+    assert report.extraction_passed == report.extraction_total == 5
     assert report.contradiction_recall_pct == 100.0
 
 
@@ -87,7 +89,7 @@ def test_api_endpoints_end_to_end():
     assert len(r_cases.json()) == 3
     r_bench = client.get("/api/benchmark")
     assert r_bench.status_code == 200
-    assert r_bench.json()["passed_cases"] == 25
+    assert r_bench.json()["passed_cases"] == 50
 
 
 def test_concurrent_analysis_is_thread_safe():

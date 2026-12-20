@@ -291,6 +291,9 @@ class BenchmarkCaseResult(BaseModel):
 
 
 class BenchmarkSuiteReport(BaseModel):
+    control_count:int
+    extraction_passed:int
+    extraction_total:int
     total_cases: int
     passed_cases: int
     accuracy_pct: float

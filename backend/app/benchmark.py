@@ -21,11 +21,12 @@ from .models import (
     Vec3,
 )
 from .solver import analyze_case
+from .scenarios import additional_cases, extraction_score
 
 
 def _make_benchmark_cases() -> list[tuple[str, str, str, str, str, ForensicCase]]:
     """
-    25-case automated neuro-symbolic verification benchmark:
+    Original cases plus imported scenes, sensors and multi-stop routes.
       - 8 Consistent Controls (must return CONSISTENT_SAT — 0% false positive rate!)
       - 6 Static 3D Optical Occlusion cases
       - 4 Dynamic Moving-Occluder Temporal cases
@@ -210,6 +211,8 @@ def _make_benchmark_cases() -> list[tuple[str, str, str, str, str, ForensicCase]
     c25 = build_meridian_gallery_case()
     cases.append(("B25", "MaxSAT Preserves Hard Keycard Badge Log Over Alibi", "maxsat_recovery", "CONTRADICTION_UNSAT", "maxsat", c25))
 
+    for i, scenario in enumerate(additional_cases(), 26):
+        cases.append((f"B{i}", *scenario))
     return cases
 
 
@@ -232,7 +235,10 @@ def run_benchmark_suite() -> BenchmarkSuiteReport:
         type_ok = True
         detail = f"Status={report.global_status}"
 
-        if expected_type == "optical_static":
+        if expected_type == "sensor":
+            type_ok = any(not p.plausible for p in report.optical_proofs)
+            detail = report.optical_proofs[0].measurement
+        elif expected_type == "optical_static":
             type_ok = any(p.status == "BLOCKED_STATIC" for p in report.optical_proofs)
             detail = f"StaticHits={sum(1 for p in report.optical_proofs if p.status == 'BLOCKED_STATIC')}"
         elif expected_type == "optical_dynamic":
@@ -261,7 +267,7 @@ def run_benchmark_suite() -> BenchmarkSuiteReport:
 
         passed = status_ok and type_ok
 
-        if category == "control":
+        if expected_status == "CONSISTENT_SAT":
             control_total += 1
             if report.global_status != "CONSISTENT_SAT":
                 control_fp += 1
@@ -285,9 +291,11 @@ def run_benchmark_suite() -> BenchmarkSuiteReport:
         )
 
     passed_count = sum(1 for r in results if r.passed)
+    extracted, samples = extraction_score()
     total_rt = round((time.perf_counter() - t0) * 1000.0, 2)
 
     return BenchmarkSuiteReport(
+        control_count=control_total, extraction_passed=extracted, extraction_total=samples,
         total_cases=len(results),
         passed_cases=passed_count,
         accuracy_pct=round(100.0 * passed_count / max(len(results), 1), 1),

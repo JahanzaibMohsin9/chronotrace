@@ -203,7 +203,7 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
                 </div>
               </div>
 
-              {/* Category Filter Pills */}
+              <p className="text-sm mb-3">{data.control_count} negative controls · Offline claim extraction {data.extraction_passed}/{data.extraction_total}</p>
               <div className="mb-3 flex flex-wrap gap-1.5">
                 {["all",...new Set(data.results.map(r=>r.category))].map(val=>{
                   const count=data.results.filter(r=>val==="all"||r.category===val).length

@@ -275,6 +275,7 @@ export interface BenchmarkCaseResult {
 }
 
 export interface BenchmarkSuiteReport {
+ control_count:number;extraction_passed:number;extraction_total:number
   total_cases: number;
   passed_cases: number;
   accuracy_pct: number;
