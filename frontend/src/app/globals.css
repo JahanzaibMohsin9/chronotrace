@@ -386,7 +386,7 @@ input:focus-visible {
   max-height: 24dvh;
   overflow: auto;
   padding: 0 30px 6px 17px;
-  --names: 153px;
+  --names: 184px;
 }
 .track {
   display: grid;
@@ -397,6 +397,8 @@ input:focus-visible {
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 10px;
   text-transform: capitalize;
   color: #c6d3e2;
 }

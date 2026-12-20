@@ -55,7 +55,12 @@ export default function Welcome({
 
   if (!open) return null;
   return (
-    <div className="welcome-scrim">
+    <div
+      className="welcome-scrim"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
       <section
         className="welcome glass"
         role="dialog"
