@@ -4,6 +4,7 @@ Test witness statements against the physics of the scene. ChronoTrace rebuilds a
 
 [![Live demo](https://img.shields.io/badge/Live_demo-chronotrace.duckdns.org-007c66)](https://chronotrace.duckdns.org)
 ![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS-2026-7356ed)
+[![License: MIT](https://img.shields.io/badge/License-MIT-195fa1)](LICENSE)
 ![Automated benchmarks](https://img.shields.io/badge/Automated_benchmarks-54%2F54-007c66)
 ![Control false positives](https://img.shields.io/badge/Control_false_positives-0%25-007c66)
 ![Tests](https://img.shields.io/badge/Tests-106_passing-007c66)
@@ -126,3 +127,7 @@ The live demo runs on one Ubuntu 24.04 VM. [deploy/setup-vm.sh](deploy/setup-vm.
 Use [render.yaml](render.yaml) as a Render Blueprint. The [API container](backend/Dockerfile) listens on `PORT` (default 8010) and exposes `/api/health`. For Fly.io, use `backend` as the Docker build context and match the internal port. Set `ALLOWED_ORIGINS` to a comma-separated list of exact studio origins without trailing slashes.
 
 Set Vercel’s project root to `frontend` and define `NEXT_PUBLIC_API_URL` as the API origin before building. The studio retries cold starts. Keep `OPENAI_API_KEY` and `DEEPSEEK_API_KEY` in backend secrets or local `backend/.env`. Both are optional. The demo API has no authentication. Per-client rate limits protect the AI endpoints (6 intakes a minute, by default), and a shared daily cap of 300 paid calls keeps costs bounded. Statements are capped at 4,000 characters and uploads at 6 MB. Adjust the limits with `RATE_INTAKE_PER_MIN`, `RATE_COUNSEL_PER_MIN`, `RATE_SCENE_PER_MIN`, `RATE_BENCHMARK_PER_MIN` and `PAID_DAILY_CAP`. Restrict access before handling sensitive inputs.
+
+## License
+
+[MIT](LICENSE). Map data © OpenStreetMap contributors, available under the ODbL.
