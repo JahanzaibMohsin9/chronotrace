@@ -406,7 +406,7 @@ def _convert_llm_payload_to_claims(
     return raw_text, claims, global_notes
 
 
-def extract_witness_statement(req: ExtractStatementRequest) -> ExtractStatementResponse:
+def extract_witness_statement(req: ExtractStatementRequest, progress=None) -> ExtractStatementResponse:
     """
     Tri-tier Neuro-Symbolic Extractor:
       Tier 1: OpenAI gpt-6-luna (strict JSON schema + reasoning_effort='low' + Vision support)
@@ -428,7 +428,7 @@ def extract_witness_statement(req: ExtractStatementRequest) -> ExtractStatementR
     # Tier 1: OpenAI gpt-6-luna
     if req.preferred_provider in ("auto", "openai") and openai_key:
         try:
-            client = OpenAI(api_key=openai_key, timeout=45.0)
+            client = OpenAI(api_key=openai_key, timeout=30.0, max_retries=0)
             user_content: list[dict] = []
             if req.statement_text.strip():
                 user_content.append(
@@ -479,6 +479,7 @@ def extract_witness_statement(req: ExtractStatementRequest) -> ExtractStatementR
             completion = client.chat.completions.create(**kwargs)
             raw_json = completion.choices[0].message.content or "{}"
             payload = json.loads(raw_json)
+            if progress: progress()
             raw_text, claims, notes = _convert_llm_payload_to_claims(payload, req.case, req, doc_id)
 
             usage = completion.usage
@@ -513,7 +514,7 @@ def extract_witness_statement(req: ExtractStatementRequest) -> ExtractStatementR
     # Tier 2: DeepSeek deepseek-flash (text statements)
     if req.preferred_provider in ("auto", "deepseek") and deepseek_key and req.statement_text.strip():
         try:
-            client = OpenAI(api_key=deepseek_key, base_url=deepseek_base, timeout=20.0)
+            client = OpenAI(api_key=deepseek_key, base_url=deepseek_base, timeout=15.0, max_retries=0)
             completion = client.chat.completions.create(
                 model=deepseek_model,
                 messages=[
@@ -531,6 +532,7 @@ def extract_witness_statement(req: ExtractStatementRequest) -> ExtractStatementR
             )
             raw_json = completion.choices[0].message.content or "{}"
             payload = json.loads(raw_json)
+            if progress: progress()
             raw_text, claims, notes = _convert_llm_payload_to_claims(payload, req.case, req, doc_id)
             if fallback_note:
                 notes.insert(0, fallback_note)
@@ -559,6 +561,7 @@ def extract_witness_statement(req: ExtractStatementRequest) -> ExtractStatementR
             fallback_note = f"DeepSeek fallback triggered ({type(exc).__name__}); using deterministic catalog parser."
 
     # Tier 3: Deterministic zero-API-key Scene-Catalog Parser
+    if progress: progress()
     claims, notes = _deterministic_offline_extract(req.case, req, doc_id)
     if fallback_note:
         notes.insert(0, fallback_note)

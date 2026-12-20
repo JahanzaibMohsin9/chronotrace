@@ -3,6 +3,9 @@ from __future__ import annotations
 import os
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
+from .counsel import briefs, enhance
+from .intake import events
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -14,6 +17,7 @@ from .models import (
     AnalysisReport,
     AnalyzeRequest,
     BenchmarkSuiteReport,
+    Brief,
     ExtractStatementRequest,
     ExtractStatementResponse,
     ForensicCase,
@@ -106,11 +110,12 @@ def benchmark():
     return run_benchmark_suite()
 
 
-@app.get("/api/scenes/preset/{key}",response_model=ForensicCase)
-def preset_scene(key:str):
+@app.get("/api/scenes/preset/{key}", response_model=ForensicCase)
+def preset_scene(key: str):
     from .scenes import PRESETS, preset
+
     if key not in PRESETS:
-        raise HTTPException(404,"Unknown scene")
+        raise HTTPException(404, "Unknown scene")
     return preset(key)
 
 
@@ -127,4 +132,30 @@ def import_scene(req: SceneRequest):
     try:
         return floorplan(req.image) if req.floorplan else lookup(req.query.strip())
     except Exception as exc:
-        raise HTTPException(422, "Scene import failed. Check the address or image, or use an offline preset.") from exc
+        raise HTTPException(
+            422,
+            "Scene import failed. Check the address or image, or use an offline preset.",
+        ) from exc
+
+
+class CounselRequest(BaseModel):
+    report: AnalysisReport
+    claim_id: str
+    enhance: bool = False
+
+
+@app.post("/api/cross-examine", response_model=Brief)
+def cross_examine(req: CounselRequest):
+    brief = next((b for b in briefs(req.report) if b.id == req.claim_id), None)
+    if not brief:
+        raise HTTPException(404, "No contradicted proof with this ID")
+    return enhance(req.report, brief) if req.enhance else brief
+
+
+@app.post("/api/intake")
+async def intake(req: ExtractStatementRequest):
+    return StreamingResponse(
+        events(req),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )

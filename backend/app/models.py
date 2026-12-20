@@ -16,9 +16,9 @@ class Vec2(BaseModel):
 
 
 class BoxSize(BaseModel):
-    width: float   # along X axis (meters)
+    width: float  # along X axis (meters)
     height: float  # along Y axis (meters)
-    depth: float   # along Z axis (meters)
+    depth: float  # along Z axis (meters)
 
 
 class Obstacle(BaseModel):
@@ -91,7 +91,9 @@ class Claim(BaseModel):
     id: str
     source_id: str
     source_name: str
-    source_type: Literal["witness", "suspect", "sensor", "gps", "keycard", "camera"] = "witness"
+    source_type: Literal["witness", "suspect", "sensor", "gps", "keycard", "camera"] = (
+        "witness"
+    )
     claim_type: Literal["presence", "observation"] = "presence"
     actor_id: str
     observer_id: Optional[str] = None
@@ -109,14 +111,18 @@ class Claim(BaseModel):
     ambiguity_notes: list[str] = Field(default_factory=list)
     confidence: float = 0.9
     enabled: bool = True
-    is_hard_evidence: bool = False  # GPS/keycard logs carry higher reliability weight in MaxSAT
+    is_hard_evidence: bool = (
+        False  # GPS/keycard logs carry higher reliability weight in MaxSAT
+    )
 
 
 class WitnessDocument(BaseModel):
     id: str
     author_name: str
     role: str
-    source_type: Literal["witness", "suspect", "sensor", "gps", "keycard", "camera"] = "witness"
+    source_type: Literal["witness", "suspect", "sensor", "gps", "keycard", "camera"] = (
+        "witness"
+    )
     raw_text: str
     submitted_label: str = ""
 
@@ -226,7 +232,9 @@ class SourceCredibility(BaseModel):
 
 class MaxSATResult(BaseModel):
     global_status: Literal["CONSISTENT_SAT", "CONTRADICTION_UNSAT"]
-    minimal_correction_set: list[str]  # smallest set of claim IDs whose removal makes case SAT
+    minimal_correction_set: list[
+        str
+    ]  # smallest set of claim IDs whose removal makes case SAT
     consistent_claim_ids: list[str]
     source_credibility: list[SourceCredibility]
     summary: str
@@ -239,7 +247,15 @@ class AmbiguityAlert(BaseModel):
     verbatim_quote: str
 
 
+class Brief(BaseModel):
+    id: str
+    fact: str
+    questions: tuple[str, str]
+    provider: str = "deterministic"
+
+
 class AnalysisReport(BaseModel):
+    briefs: list[Brief] = Field(default_factory=list)
     case_id: str
     global_status: Literal["CONSISTENT_SAT", "CONTRADICTION_UNSAT"]
     total_claims_evaluated: int
@@ -263,9 +279,13 @@ class AnalyzeRequest(BaseModel):
 class ExtractStatementRequest(BaseModel):
     case: ForensicCase
     author_name: str = "New Witness"
-    source_type: Literal["witness", "suspect", "sensor", "gps", "keycard", "camera"] = "witness"
+    source_type: Literal["witness", "suspect", "sensor", "gps", "keycard", "camera"] = (
+        "witness"
+    )
     statement_text: str = ""
-    image_base64: Optional[str] = None  # optional photo of handwritten note / floorplan for gpt-6-luna vision
+    image_base64: Optional[str] = (
+        None  # optional photo of handwritten note / floorplan for gpt-6-luna vision
+    )
     preferred_provider: Literal["auto", "openai", "deepseek", "offline"] = "auto"
 
 
@@ -292,9 +312,9 @@ class BenchmarkCaseResult(BaseModel):
 
 
 class BenchmarkSuiteReport(BaseModel):
-    control_count:int
-    extraction_passed:int
-    extraction_total:int
+    control_count: int
+    extraction_passed: int
+    extraction_total: int
     total_cases: int
     passed_cases: int
     accuracy_pct: float

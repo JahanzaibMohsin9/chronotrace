@@ -12,6 +12,7 @@ from .geometry import (
     compute_navigable_shortest_path,
     evaluate_observation_claim,
 )
+from .counsel import briefs
 from .models import (
     AmbiguityAlert,
     AnalysisReport,
@@ -212,7 +213,7 @@ def analyze_case(
                         optically_falsified_ids.add(claim.id)
 
     if progress:
-        progress(4, len(optical_proofs))
+        progress(4, optical_proofs)
 
     # 2. Navigable-Path Kinematic Verification (Pass 1 UNSAT Core + Pass 2 Sensitivity Margin)
     claims_by_actor: dict[str, list[Claim]] = defaultdict(list)
@@ -454,7 +455,7 @@ def analyze_case(
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
-    return AnalysisReport(
+    report = AnalysisReport(
         case_id=case.id,
         global_status=global_status,
         total_claims_evaluated=len(active_claims),
@@ -470,6 +471,9 @@ def analyze_case(
         ambiguity_alerts=ambiguity_alerts,
         solver_runtime_ms=elapsed_ms,
     )
+
+    report.briefs = briefs(report)
+    return report
 
 
 def _chain_proof(ctx, case, claims, name, edges, geometry):
@@ -525,6 +529,7 @@ def _chain_proof(ctx, case, claims, name, edges, geometry):
     minimum = _to_float(total.model().eval(z3.Sum(shifts)))
     route = []
     nav = direct = required = 0.0
+    reach = []
     speeds = []
     for a, b in zip(ordered, ordered[1:]):
         first, last = landmarks[a.landmark_id], landmarks[b.landmark_id]
@@ -534,13 +539,49 @@ def _chain_proof(ctx, case, claims, name, edges, geometry):
         nav += length
         speeds.append(_claim_effective_speed(a, b, 2.2))
         required += max(0, length - first.radius - last.radius) / max(0.1, speeds[-1])
+    # Sample the reported itinerary itself. At a stop, respect its earliest
+    # and latest permitted times as well as all preceding and following legs.
     start, end = ordered[0], ordered[-1]
+    early = start.t_center_sec - start.uncertainty_sec
+    late = end.t_center_sec + end.uncertainty_sec
+    forward = [early]
+    backward = [late]
+    legs = []
+    for a, b, speed in zip(ordered, ordered[1:], speeds):
+        _, length, path = geometry(a.landmark_id, b.landmark_id)
+        dt = max(
+            0,
+            length - landmarks[a.landmark_id].radius - landmarks[b.landmark_id].radius,
+        ) / max(0.1, speed)
+        legs.append((path, dt))
+        forward.append(max(forward[-1] + dt, b.t_center_sec - b.uncertainty_sec))
+    for a, (_, dt) in zip(reversed(ordered[:-1]), reversed(legs)):
+        backward.insert(0, min(backward[0] - dt, a.t_center_sec + a.uncertainty_sec))
+    for i, (path, dt) in enumerate(legs):
+        lengths = [math.hypot(a.x - b.x, a.z - b.z) for a, b in zip(path, path[1:])]
+        length = sum(lengths)
+        walked = 0
+        for a, b, segment in zip(path, path[1:], lengths):
+            count = max(1, math.ceil(segment))
+            for j in range(count + 1):
+                f = j / count
+                part = dt * (walked + segment * f) / max(length, 1e-9)
+                reach.append(
+                    (
+                        a.x + (b.x - a.x) * f,
+                        a.z + (b.z - a.z) * f,
+                        (forward[i] - early + part) * max(speeds),
+                        (late - backward[i + 1] + dt - part) * max(speeds),
+                    )
+                )
+            walked += segment
 
     def window(q):
         return q.t_center_sec - q.uncertainty_sec, q.t_center_sec + q.uncertainty_sec
 
     ids = [q.id for q in ordered]
     return KinematicProof(
+        reach=reach,
         contradiction_id="CHAIN-" + "-".join(ids),
         actor_id=start.actor_id,
         actor_name=name,

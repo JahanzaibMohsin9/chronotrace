@@ -60,3 +60,44 @@ def test_showcase_evidence():
     sound = analyze_case(m).optical_proofs[-1]
     assert sound.occluder_id == "WALL_VAULT_DIVIDER" and not sound.plausible
     assert "0.110 s" in sound.measurement
+
+
+def test_intake_stream_and_counsel(monkeypatch):
+    import json
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    c = get_all_cases()[0]
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/intake",
+            json={
+                "case": c.model_dump(),
+                "statement_text": c.suggested_live_prompts[0],
+            },
+        )
+        events = [json.loads(line) for line in res.iter_lines()]
+        assert [e["stage"] for e in events] == [1, 2, 3, 4, 5]
+        assert all(a["ms"] <= b["ms"] for a, b in zip(events, events[1:]))
+        last = events[-1]
+        assert (
+            last["result"]["extracted_claims"]
+            and last["result"]["estimated_cost_usd"] == 0
+        )
+        assert last["report"]["total_claims_evaluated"] > len(c.claims)
+        for brief in last["report"]["briefs"]:
+            assert len(brief["questions"]) == 2 and brief["fact"]
+            req = {"report": last["report"], "claim_id": brief["id"]}
+            assert client.post("/api/cross-examine", json=req).json() == brief
+            assert (
+                client.post("/api/cross-examine", json=dict(req, enhance=True)).json()
+                == brief
+            )
+        assert (
+            client.post(
+                "/api/cross-examine", json=dict(req, claim_id="missing")
+            ).status_code
+            == 404
+        )
