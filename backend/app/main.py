@@ -41,12 +41,14 @@ allowed_origins = [
     if o.strip()
 ]
 
+# Origins come only from ALLOWED_ORIGINS. The API uses no cookies or auth
+# headers, so credentials stay off.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=allowed_origins + ["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 
