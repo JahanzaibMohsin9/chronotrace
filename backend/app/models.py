@@ -121,6 +121,8 @@ class ForensicCase(BaseModel):
     category: Literal["outdoor_street", "indoor_floorplan", "consistent_control"]
     epoch_label: str  # e.g. "20:10:00"
     epoch_start_sec: float = 0.0
+    initial_time: float = 0
+    moments: dict[str, float] = Field(default_factory=dict)
     duration_sec: float = 360.0
     summary: str
     bounds: SceneBounds

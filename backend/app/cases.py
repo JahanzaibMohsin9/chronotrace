@@ -188,6 +188,8 @@ def build_harbor_street_case() -> ForensicCase:
                 MotionKeyframe(t=60.0, x=-18.0, z=-4.0),
                 MotionKeyframe(t=150.0, x=15.0, z=-4.0),
                 MotionKeyframe(t=240.0, x=24.0, z=8.0),
+                MotionKeyframe(t=262, x=24, z=12),
+                MotionKeyframe(t=285, x=48, z=12),
                 MotionKeyframe(t=300.0, x=48.0, z=24.0),
             ],
         ),
@@ -195,16 +197,20 @@ def build_harbor_street_case() -> ForensicCase:
             id="ACT_SEDAN",
             name="Silver Sedan (Suspect Vehicle)",
             role="vehicle",
-            color="#ef4444",
+            color="#d4dfed",
             max_speed_mps=18.0,
             height=1.55,
             keyframes=[
                 MotionKeyframe(t=0.0, x=-52.0, z=10.5, yaw=0.0),
                 MotionKeyframe(t=235.0, x=-28.0, z=10.5, yaw=0.0),
                 MotionKeyframe(t=255.0, x=-12.0, z=10.5, yaw=0.0),  # At Harbor Crosswalk at 20:14:15
-                MotionKeyframe(t=275.0, x=18.0, z=10.5, yaw=0.0),
-                MotionKeyframe(t=295.0, x=24.0, z=-32.0, yaw=1.57),  # Reaches Bank North Alley
-                MotionKeyframe(t=360.0, x=24.0, z=-32.0, yaw=1.57),
+                MotionKeyframe(t=272, x=13, z=10.5),
+                MotionKeyframe(t=274, x=17.2, z=8.8, yaw=-0.785),
+                MotionKeyframe(t=276, x=19, z=4.5, yaw=-1.571),
+                MotionKeyframe(t=291, x=19, z=-27, yaw=-1.571),
+                MotionKeyframe(t=293, x=20.5, z=-30.5, yaw=-0.785),
+                MotionKeyframe(t=295.0, x=24.0, z=-32.0, yaw=0),  # Reaches Bank North Alley
+                MotionKeyframe(t=360.0, x=24.0, z=-32.0, yaw=0),
             ],
         ),
         Actor(
@@ -408,6 +414,7 @@ def build_harbor_street_case() -> ForensicCase:
         category="outdoor_street",
         epoch_label="20:10:00",
         epoch_start_sec=0.0,
+        initial_time=255, moments={"Departure": 0, "Truck approach": 248, "Crossing": 255, "Alley": 295},
         duration_sec=320.0,
         summary=(
             "At 20:14:15 a Silver Sedan struck a cyclist at Harbor & 4th South Crosswalk before fleeing north. "
@@ -514,6 +521,8 @@ def build_meridian_gallery_case() -> ForensicCase:
             height=1.78,
             keyframes=[
                 MotionKeyframe(t=0.0, x=-8.0, z=-16.0),
+                MotionKeyframe(t=20, x=-4, z=2),
+                MotionKeyframe(t=35, x=-4, z=10),
                 MotionKeyframe(t=45.0, x=-8.0, z=17.0),
                 MotionKeyframe(t=70.0, x=10.0, z=17.0),
                 MotionKeyframe(t=120.0, x=10.0, z=-16.0),
@@ -627,6 +636,7 @@ def build_meridian_gallery_case() -> ForensicCase:
         category="indoor_floorplan",
         epoch_label="00:05:00",
         epoch_start_sec=0.0,
+        initial_time=10, moments={"Guard": 10, "Vault": 22},
         duration_sec=140.0,
         summary=(
             "A naive straight-line distance check thinks Julian Mercer's 18-meter move between the Vault Door "
@@ -800,6 +810,7 @@ def build_consistent_control_case() -> ForensicCase:
         category="consistent_control",
         epoch_label="09:15:00",
         epoch_start_sec=0.0,
+        moments={"Crosswalk": 0, "Arrival": 50},
         duration_sec=120.0,
         summary=(
             "A negative-control calibration case proving ChronoTrace produces 0% false contradictions. "

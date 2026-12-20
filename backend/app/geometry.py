@@ -305,16 +305,17 @@ def evaluate_observation_claim(
     primary = cast_sightline_at_t(origin, target, case.obstacles, case.dynamic_occluders, t_eval)
 
     # Scan across [t_center - uncertainty, t_center + uncertainty] at 1-second resolution
-    # to find exact dynamic occlusion intervals!
+    # including both endpoints, without sampling outside the window.
     t_lo = max(case.epoch_start_sec, claim.t_center_sec - claim.uncertainty_sec)
     t_hi = min(case.epoch_start_sec + case.duration_sec, claim.t_center_sec + claim.uncertainty_sec)
-    steps = max(1, int(round(t_hi - t_lo)))
+    steps = max(0, math.ceil(t_hi - t_lo))
+    spacing = (t_hi - t_lo) / steps if steps else 0
     clear_count = 0
     blocked_intervals: list[BlockedInterval] = []
     active_block: Optional[dict] = None
 
     for i in range(steps + 1):
-        ts = t_lo + i
+        ts = t_lo + i * spacing
         sample = cast_sightline_at_t(origin, target, case.obstacles, case.dynamic_occluders, ts)
         if sample["status"] == "CLEAR":
             clear_count += 1
@@ -322,7 +323,7 @@ def evaluate_observation_claim(
                 blocked_intervals.append(
                     BlockedInterval(
                         t_start=active_block["t_start"],
-                        t_end=ts - 1.0,
+                        t_end=ts - spacing,
                         occluder_id=active_block["occluder_id"],
                         occluder_name=active_block["occluder_name"],
                         occluder_kind=active_block["occluder_kind"],
@@ -341,7 +342,7 @@ def evaluate_observation_claim(
                 blocked_intervals.append(
                     BlockedInterval(
                         t_start=active_block["t_start"],
-                        t_end=ts - 1.0,
+                        t_end=ts - spacing,
                         occluder_id=active_block["occluder_id"],
                         occluder_name=active_block["occluder_name"],
                         occluder_kind=active_block["occluder_kind"],

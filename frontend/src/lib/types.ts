@@ -115,6 +115,8 @@ export interface ForensicCase {
   category: "outdoor_street" | "indoor_floorplan" | "consistent_control";
   epoch_label: string;
   epoch_start_sec: number;
+  initial_time: number;
+  moments: Record<string, number>;
   duration_sec: number;
   summary: string;
   bounds: SceneBounds;
