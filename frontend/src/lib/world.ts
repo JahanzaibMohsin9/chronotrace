@@ -1,295 +1,706 @@
-import * as T from 'three'
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import type {ForensicCase,Obstacle,Actor,DynamicOccluder} from './types'
-import {interpolateKeyframes} from './raycastClient'
+import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import type { ForensicCase, Obstacle, Actor, DynamicOccluder } from "./types";
+import { interpolateKeyframes } from "./raycastClient";
 
-export function disposeTree(root:T.Object3D){
- const materials=new Set<T.Material>(), geometry=new Set<T.BufferGeometry>(), textures=new Set<T.Texture>()
- root.traverse(o=>{
- if(o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Sprite){
- if(!(o instanceof T.Sprite))geometry.add(o.geometry)
- for(const m of [o.material].flat()){materials.add(m);if(m.map)textures.add(m.map)}
- }
- if(o instanceof T.Light)o.dispose()
- })
- for(const item of [...materials,...geometry,...textures])item.dispose()
- root.clear()
+export function disposeTree(root: T.Object3D) {
+  const materials = new Set<T.Material>(),
+    geometry = new Set<T.BufferGeometry>(),
+    textures = new Set<T.Texture>();
+  root.traverse((o) => {
+    if (o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Sprite) {
+      if (!(o instanceof T.Sprite)) geometry.add(o.geometry);
+      for (const m of [o.material].flat()) {
+        materials.add(m);
+        if (m.map) textures.add(m.map);
+      }
+    }
+    if (o instanceof T.Light) o.dispose();
+  });
+  for (const item of [...materials, ...geometry, ...textures]) item.dispose();
+  root.clear();
 }
 
-function noise(){
- let state=7931
- return ()=> (state=state*16807%2147483647)/2147483647
+function noise() {
+  let state = 7931;
+  return () => (state = (state * 16807) % 2147483647) / 2147483647;
 }
-function paint(n:number,draw:(ctx:CanvasRenderingContext2D)=>void){
- const c=document.createElement('canvas')
- c.width=c.height=n;draw(c.getContext('2d')!)
- const map=new T.CanvasTexture(c)
- map.colorSpace=T.SRGBColorSpace;map.anisotropy=4
- return map
+function paint(n: number, draw: (ctx: CanvasRenderingContext2D) => void) {
+  const c = document.createElement("canvas");
+  c.width = c.height = n;
+  draw(c.getContext("2d")!);
+  const map = new T.CanvasTexture(c);
+  map.colorSpace = T.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
 }
-export function halo(){
- return paint(128,c=>{
- const g=c.createRadialGradient(64,64,0,64,64,64)
- for(const [t,a] of [[0,1],[.1,.75],[.28,.23],[.6,.055],[1,0]])g.addColorStop(t,'rgba(255,255,255,'+a+')')
- c.fillStyle=g;c.fillRect(0,0,128,128)
- })
+export function halo() {
+  return paint(128, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    for (const [t, a] of [
+      [0, 1],
+      [0.1, 0.75],
+      [0.28, 0.23],
+      [0.6, 0.055],
+      [1, 0],
+    ])
+      g.addColorStop(t, "rgba(255,255,255," + a + ")");
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  });
 }
 
 // Bake small architectural details into one vertex-colour batch per rigid body.
-class Batch{
- parts:T.BufferGeometry[]=[]
- add(shape:T.BufferGeometry,color:string,x:number,y:number,z:number,w:number,h:number,d:number,roll=0){
- const g=shape.index?shape.toNonIndexed():shape
- if(g!==shape)shape.dispose()
- g.deleteAttribute("uv")
- g.scale(w,h,d).rotateZ(roll).translate(x,y,z)
- const colors=new Float32Array(g.attributes.position.count*3),tint=new T.Color(color)
- for(let i=0;i<colors.length;i+=3)tint.toArray(colors,i)
- g.setAttribute("color",new T.BufferAttribute(colors,3));this.parts.push(g)
- }
- box(color:string,x:number,y:number,z:number,w:number,h:number,d:number){
- this.add(new T.BoxGeometry(),color,x,y,z,w,h,d)
- }
- finish(parent:T.Object3D,glow=false){
- if(!this.parts.length)return
- const material=glow?new T.MeshBasicMaterial({vertexColors:true,toneMapped:false}):new T.MeshStandardMaterial({vertexColors:true,roughness:.67})
- const mesh=new T.Mesh(mergeGeometries(this.parts),material)
- this.parts.forEach(g=>g.dispose()); this.parts=[]
- parent.add(mesh);mesh.castShadow=mesh.receiveShadow=!glow
- return mesh
- }
+class Batch {
+  parts: T.BufferGeometry[] = [];
+  add(
+    shape: T.BufferGeometry,
+    color: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    roll = 0,
+  ) {
+    const g = shape.index ? shape.toNonIndexed() : shape;
+    if (g !== shape) shape.dispose();
+    g.deleteAttribute("uv");
+    g.scale(w, h, d).rotateZ(roll).translate(x, y, z);
+    const colors = new Float32Array(g.attributes.position.count * 3),
+      tint = new T.Color(color);
+    for (let i = 0; i < colors.length; i += 3) tint.toArray(colors, i);
+    g.setAttribute("color", new T.BufferAttribute(colors, 3));
+    this.parts.push(g);
+  }
+  box(
+    color: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+  ) {
+    this.add(new T.BoxGeometry(), color, x, y, z, w, h, d);
+  }
+  finish(parent: T.Object3D, glow = false) {
+    if (!this.parts.length) return;
+    const material = glow
+      ? new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
+      : new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.67 });
+    const mesh = new T.Mesh(mergeGeometries(this.parts), material);
+    this.parts.forEach((g) => g.dispose());
+    this.parts = [];
+    parent.add(mesh);
+    mesh.castShadow = mesh.receiveShadow = !glow;
+    return mesh;
+  }
 }
 
-function ground(c:ForensicCase,world:T.Group,props:Batch,light:Batch,glare:T.Texture){
- const b=c.bounds,w=b.max_x-b.min_x,d=b.max_z-b.min_z,mx=b.min_x+w/2,mz=b.min_z+d/2
- const park=c.category==='consistent_control', inside=c.category==='indoor_floorplan'
- const rand=noise()
- const map=paint(2048,ctx=>{
- ctx.scale(2048/w,2048/d);ctx.translate(-b.min_x,-b.min_z)
- function rect(color:string,x:number,z:number,width:number,depth:number){
- ctx.fillStyle=color;ctx.fillRect(x-width/2,z-depth/2,width,depth)
- }
- function pool(x:number,z:number,r:number,color:string){
- const gradient=ctx.createRadialGradient(x,z,0,x,z,r)
- gradient.addColorStop(0,color);gradient.addColorStop(1,'transparent')
- ctx.fillStyle=gradient;ctx.fillRect(x-r,z-r,r*2,r*2)
- }
- function lamp(x:number,z:number,side:number){
- props.box('#4a596b',x,2.8,z,.15,5.6,.15);props.box('#74859a',x,5.65,z+side, .12,.14,2.1)
- light.box('#fff0cb',x,5.55,z+2*side,.48,.13,1.25)
- const bulb=new T.Sprite(new T.SpriteMaterial({map:glare,color:'#ffcc87',depthWrite:false,blending:T.AdditiveBlending}))
- bulb.position.set(x,5.5,z+side*2);bulb.scale.setScalar(6);world.add(bulb)
- pool(x,z+3*side,10,'#ffb866bb')
- }
- rect(park?'#2d584e':inside?'#677383':'#505e70',mx,mz,w,d)
- if(!park){
- for(let x=b.min_x;x<b.max_x;x+=2)rect('#263649',x,mz,.034,d)
- for(let z=b.min_z;z<b.max_z;z+=2)rect('#263649',mx,z,w,.034)
- }
- if(c.id==='harbor-street-hit-and-run'){
- for(const [pad,col] of [[.4,'#a8afb3'],[.18,'#172235'],[0,'#303d50']] as const){
- rect(col,mx,2,w,19.6+pad*2);rect(col,18.5,mz,11+pad*2,d);rect(col,mx,-34,w,6+pad*2)
- }
- for(const z of [-7.25,11.25])for(const [x,width] of [[-23,70],[41.5,33]])rect('#ccd3d4',x,z,width,.12)
- for(const z of [-.65,-.36])rect('#e5ad5e',-23,z,69,.13)
- for(let x=b.min_x;x<b.max_x;x+=5)if(x<10||x>26)for(const z of [5.6,-4])rect('#bdc7cc',x,z,2.7,.14)
- for(let z=b.min_z;z<b.max_z;z+=5)if(z<-9||z>13)rect('#eab05e',18.5,z,.16,3)
- for(const x of [-12,10,27])for(let z=-6.6;z<11;z+=1.25)rect('#c6cfd0',x,z,3.8,.62)
- for(const z of [-10,14])for(let x=14;x<=23;x+=1.2)rect('#bcc6ce',x,z,.62,3)
- for(const x of [-48,-27,-3,24,45]){lamp(x,12.4,-1);lamp(x,-8.45,1)}
- for(const x of [12,25])for(const z of [12.5,-9]){
- props.box('#28374a',x,2,z,.19,4,.19);props.box('#162030',x,4,z,.6,1.6,.62)
- light.box(z<0?'#ff5643':'#57ffee',x,z<0?4.46:3.54,z,.38,.32,.65)
- }
- ctx.fillStyle='#acb9c980';ctx.textAlign='center';ctx.font='bold 1.45px Arial'
- ctx.fillText("H A R B O R   S T",-37,8.5);ctx.save();ctx.translate(16,-20);ctx.rotate(-Math.PI/2);ctx.fillText('4 T H   A V E',0,0);ctx.restore()
- }else if(park){
- for(let i=0;i<350;i++)pool(rand()*w+b.min_x,rand()*d+b.min_z,rand()*5,'#91bc671f')
- for(const z of [14,-14])rect('#9b9985',0,z,w,4)
- for(const x of [-12,12])rect('#918e7c',x,0,3,d)
- for(let i=0;i<54;i++){
- const x= (i%2?1:-1)*(15+rand()*17),z=(rand()-.5)*44
- if(Math.abs(Math.abs(z)-14)<3|| (z< -8&&x<0))continue
- pool(x,z,4,'#04101cdd');props.box('#56443c',x,1.6,z,.33,3.2,.33)
- for(let j=0;j<5;j++)props.add(new T.DodecahedronGeometry(1),['#417764','#60945e','#38716a'][j%3],x+rand()*2-1,3+rand()*2,z+rand()*2-1,1.65,1.9,1.65)
- }
- for(const x of [-9,9]){lamp(x,17,-1);lamp(x,-17,1)
- props.box('#975e34',x,.5,16,3,.17,.65)
- for(const dx of [-1,1])props.box('#273541',x+dx,.24,16,.2,.5,.55)}
- }else if(inside){
- for(const x of [-20,-6,6,20])for(const z of [-16,-6,5,16])pool(x,z,7,'#ffdda48f')
- if(c.id==='meridian-gallery-vault')for(const side of [-1,1]){
- for(let z=-16;z<20;z+=8){
- const x=27.35*side
- props.box('#392f2a',x,2,z,.18,2.7,4.3);light.box('#e7d1a8',x-side*.1,2,z,.05,2.4,4)
- for(let j=0;j<6;j++)props.box(['#da5934','#16455f','#d89435'][j%3],x-side*.15,2,z+j*.58-1.45,.06,rand()*1.65+.3,.52)
- props.box('#dae4ef',side*19,.62,z,2,1.24,2)
- props.add(new T.TorusKnotGeometry(.7,.18,48,6),'#ce9148',side*19,2.4,z,1,1,1)
- }
- }
- }
- for(const road of c.roads){
- ctx.lineJoin='round';ctx.beginPath();road.forEach(p=>ctx.lineTo(p.x,p.z))
- ctx.strokeStyle='#222d3e';ctx.lineWidth=6;ctx.stroke()
- ctx.setLineDash([2,2]);ctx.strokeStyle='#adb8b0';ctx.lineWidth=.16;ctx.stroke();ctx.setLineDash([])
- }
- for(const o of c.obstacles){
- if(o.footprint?.length)continue
- ctx.save();ctx.shadowBlur=46;ctx.shadowColor='#020913';ctx.shadowOffsetX=16;ctx.shadowOffsetY=12
- rect('#152333',o.center.x,o.center.z,o.size.width,o.size.depth);ctx.restore()
- }
- ctx.resetTransform()
- const pixels=ctx.getImageData(0,0,2048,2048)
- for(let i=0;i<pixels.data.length;i+=4){const value=(rand()-.5)*22;for(let j=0;j<3;j++)pixels.data[i+j]+=value}
- ctx.putImageData(pixels,0,0)
- })
- const floor=new T.Mesh(new T.PlaneGeometry(w,d),new T.MeshStandardMaterial({map,roughness:.76}))
- floor.rotation.x=-Math.PI/2;floor.position.set(mx,0,mz);floor.receiveShadow=true;world.add(floor)
- return floor
+function ground(
+  c: ForensicCase,
+  world: T.Group,
+  props: Batch,
+  light: Batch,
+  glare: T.Texture,
+) {
+  const b = c.bounds,
+    w = b.max_x - b.min_x,
+    d = b.max_z - b.min_z,
+    mx = b.min_x + w / 2,
+    mz = b.min_z + d / 2;
+  const park = c.category === "consistent_control",
+    inside = c.category === "indoor_floorplan";
+  const rand = noise();
+  const map = paint(2048, (ctx) => {
+    ctx.scale(2048 / w, 2048 / d);
+    ctx.translate(-b.min_x, -b.min_z);
+    function rect(
+      color: string,
+      x: number,
+      z: number,
+      width: number,
+      depth: number,
+    ) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x - width / 2, z - depth / 2, width, depth);
+    }
+    function pool(x: number, z: number, r: number, color: string) {
+      const gradient = ctx.createRadialGradient(x, z, 0, x, z, r);
+      gradient.addColorStop(0, color);
+      gradient.addColorStop(1, "transparent");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x - r, z - r, r * 2, r * 2);
+    }
+    function lamp(x: number, z: number, side: number) {
+      props.box("#4a596b", x, 2.8, z, 0.15, 5.6, 0.15);
+      props.box("#74859a", x, 5.65, z + side, 0.12, 0.14, 2.1);
+      light.box("#fff0cb", x, 5.55, z + 2 * side, 0.48, 0.13, 1.25);
+      const bulb = new T.Sprite(
+        new T.SpriteMaterial({
+          map: glare,
+          color: "#ffcc87",
+          depthWrite: false,
+          blending: T.AdditiveBlending,
+        }),
+      );
+      bulb.position.set(x, 5.5, z + side * 2);
+      bulb.scale.setScalar(6);
+      world.add(bulb);
+      pool(x, z + 3 * side, 10, "#ffb866bb");
+    }
+    rect(park ? "#2d584e" : inside ? "#677383" : "#505e70", mx, mz, w, d);
+    if (!park) {
+      for (let x = b.min_x; x < b.max_x; x += 2)
+        rect("#263649", x, mz, 0.034, d);
+      for (let z = b.min_z; z < b.max_z; z += 2)
+        rect("#263649", mx, z, w, 0.034);
+    }
+    if (c.id === "harbor-street-hit-and-run") {
+      for (const [pad, col] of [
+        [0.4, "#a8afb3"],
+        [0.18, "#172235"],
+        [0, "#303d50"],
+      ] as const) {
+        rect(col, mx, 2, w, 19.6 + pad * 2);
+        rect(col, 18.5, mz, 11 + pad * 2, d);
+        rect(col, mx, -34, w, 6 + pad * 2);
+      }
+      for (const z of [-7.25, 11.25])
+        for (const [x, width] of [
+          [-23, 70],
+          [41.5, 33],
+        ])
+          rect("#ccd3d4", x, z, width, 0.12);
+      for (const z of [-0.65, -0.36]) rect("#e5ad5e", -23, z, 69, 0.13);
+      for (let x = b.min_x; x < b.max_x; x += 5)
+        if (x < 10 || x > 26)
+          for (const z of [5.6, -4]) rect("#bdc7cc", x, z, 2.7, 0.14);
+      for (let z = b.min_z; z < b.max_z; z += 5)
+        if (z < -9 || z > 13) rect("#eab05e", 18.5, z, 0.16, 3);
+      for (const x of [-12, 10, 27])
+        for (let z = -6.6; z < 11; z += 1.25) rect("#c6cfd0", x, z, 3.8, 0.62);
+      for (const z of [-10, 14])
+        for (let x = 14; x <= 23; x += 1.2) rect("#bcc6ce", x, z, 0.62, 3);
+      for (const x of [-48, -27, -3, 24, 45]) {
+        lamp(x, 12.4, -1);
+        lamp(x, -8.45, 1);
+      }
+      for (const x of [12, 25])
+        for (const z of [12.5, -9]) {
+          props.box("#28374a", x, 2, z, 0.19, 4, 0.19);
+          props.box("#162030", x, 4, z, 0.6, 1.6, 0.62);
+          light.box(
+            z < 0 ? "#ff5643" : "#57ffee",
+            x,
+            z < 0 ? 4.46 : 3.54,
+            z,
+            0.38,
+            0.32,
+            0.65,
+          );
+        }
+      ctx.fillStyle = "#acb9c980";
+      ctx.textAlign = "center";
+      ctx.font = "bold 1.45px Arial";
+      ctx.fillText("H A R B O R   S T", -37, 8.5);
+      ctx.save();
+      ctx.translate(16, -20);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText("4 T H   A V E", 0, 0);
+      ctx.restore();
+    } else if (park) {
+      for (let i = 0; i < 350; i++)
+        pool(
+          rand() * w + b.min_x,
+          rand() * d + b.min_z,
+          rand() * 5,
+          "#91bc671f",
+        );
+      for (const z of [14, -14]) rect("#9b9985", 0, z, w, 4);
+      for (const x of [-12, 12]) rect("#918e7c", x, 0, 3, d);
+      for (let i = 0; i < 54; i++) {
+        const x = (i % 2 ? 1 : -1) * (15 + rand() * 17),
+          z = (rand() - 0.5) * 44;
+        if (Math.abs(Math.abs(z) - 14) < 3 || (z < -8 && x < 0)) continue;
+        pool(x, z, 4, "#04101cdd");
+        props.box("#56443c", x, 1.6, z, 0.33, 3.2, 0.33);
+        for (let j = 0; j < 5; j++)
+          props.add(
+            new T.DodecahedronGeometry(1),
+            ["#417764", "#60945e", "#38716a"][j % 3],
+            x + rand() * 2 - 1,
+            3 + rand() * 2,
+            z + rand() * 2 - 1,
+            1.65,
+            1.9,
+            1.65,
+          );
+      }
+      for (const x of [-9, 9]) {
+        lamp(x, 17, -1);
+        lamp(x, -17, 1);
+        props.box("#975e34", x, 0.5, 16, 3, 0.17, 0.65);
+        for (const dx of [-1, 1])
+          props.box("#273541", x + dx, 0.24, 16, 0.2, 0.5, 0.55);
+      }
+    } else if (inside) {
+      for (const x of [-20, -6, 6, 20])
+        for (const z of [-16, -6, 5, 16]) pool(x, z, 7, "#ffdda48f");
+      if (c.id === "meridian-gallery-vault")
+        for (const side of [-1, 1]) {
+          for (let z = -16; z < 20; z += 8) {
+            const x = 27.35 * side;
+            props.box("#392f2a", x, 2, z, 0.18, 2.7, 4.3);
+            light.box("#e7d1a8", x - side * 0.1, 2, z, 0.05, 2.4, 4);
+            for (let j = 0; j < 6; j++)
+              props.box(
+                ["#da5934", "#16455f", "#d89435"][j % 3],
+                x - side * 0.15,
+                2,
+                z + j * 0.58 - 1.45,
+                0.06,
+                rand() * 1.65 + 0.3,
+                0.52,
+              );
+            props.box("#dae4ef", side * 19, 0.62, z, 2, 1.24, 2);
+            props.add(
+              new T.TorusKnotGeometry(0.7, 0.18, 48, 6),
+              "#ce9148",
+              side * 19,
+              2.4,
+              z,
+              1,
+              1,
+              1,
+            );
+          }
+        }
+    }
+    for (const road of c.roads) {
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      road.forEach((p) => ctx.lineTo(p.x, p.z));
+      ctx.strokeStyle = "#222d3e";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.setLineDash([2, 2]);
+      ctx.strokeStyle = "#adb8b0";
+      ctx.lineWidth = 0.16;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    for (const o of c.obstacles) {
+      if (o.footprint?.length) continue;
+      ctx.save();
+      ctx.shadowBlur = 46;
+      ctx.shadowColor = "#020913";
+      ctx.shadowOffsetX = 16;
+      ctx.shadowOffsetY = 12;
+      rect("#152333", o.center.x, o.center.z, o.size.width, o.size.depth);
+      ctx.restore();
+    }
+    ctx.resetTransform();
+    const pixels = ctx.getImageData(0, 0, 2048, 2048);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      const value = (rand() - 0.5) * 22;
+      for (let j = 0; j < 3; j++) pixels.data[i + j] += value;
+    }
+    ctx.putImageData(pixels, 0, 0);
+  });
+  const floor = new T.Mesh(
+    new T.PlaneGeometry(w, d),
+    new T.MeshStandardMaterial({ map, roughness: 0.76 }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(mx, 0, mz);
+  floor.receiveShadow = true;
+  world.add(floor);
+  return floor;
 }
 
-function structure(o:Obstacle,world:T.Group,props:Batch,lights:Batch,rand:()=>number){
- const {width:w,height:h,depth:d}=o.size,{x,z}=o.center,y=o.base_y+h
- if(o.footprint?.length){
- const shape=new T.Shape(o.footprint.map(p=>new T.Vector2(p.x,-p.z)))
- const geo=new T.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false}).rotateX(-Math.PI/2)
- const mat=new T.MeshStandardMaterial({color:'#465c76'})
- mat.onBeforeCompile=s=>{
- s.vertexShader='varying vec3 vLocal; varying float facing;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLocal=position;facing=normal.y;')
- s.fragmentShader='varying vec3 vLocal; varying float facing;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+function structure(
+  o: Obstacle,
+  world: T.Group,
+  props: Batch,
+  lights: Batch,
+  rand: () => number,
+) {
+  const { width: w, height: h, depth: d } = o.size,
+    { x, z } = o.center,
+    y = o.base_y + h;
+  if (o.footprint?.length) {
+    const shape = new T.Shape(o.footprint.map((p) => new T.Vector2(p.x, -p.z)));
+    const geo = new T.ExtrudeGeometry(shape, {
+      depth: h,
+      bevelEnabled: false,
+    }).rotateX(-Math.PI / 2);
+    const mat = new T.MeshStandardMaterial({ color: "#465c76" });
+    mat.onBeforeCompile = (s) => {
+      s.vertexShader =
+        "varying vec3 vLocal; varying float facing;\n" +
+        s.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvLocal=position;facing=normal.y;",
+        );
+      s.fragmentShader =
+        "varying vec3 vLocal; varying float facing;\n" +
+        s.fragmentShader.replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
  if(abs(facing)<.1 && fract(vLocal.y/3.35)>.38 && fract((vLocal.x+vLocal.z)*.48)>.32)
  {
  float code=dot(floor(vec2((vLocal.x+vLocal.z)*.48,vLocal.y/3.35)),vec2(17.31,8.73));
  diffuseColor.rgb=fract(sin(code)*843.95)>.82?vec3(.86,.5,.24):diffuseColor.rgb*.39;
- }`)
- }
- const m=new T.Mesh(geo,mat);m.position.y=o.base_y;m.castShadow=m.receiveShadow=true;world.add(m);return m
- }
- const tower=o.kind==='building', garage=o.id==='BLDG_GARAGE'
- const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color:tower?o.color:o.kind==='hedge'?'#578548':'#92a3b7'}))
- mesh.position.set(x,y-h/2,z);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh)
- const trim='#7b8ca1'
- props.box(trim,x,y+.035,z,w+.16,.07,d+.16)
- if(!tower)return mesh
- props.box('#344359',x,y+.09,z,w-.6,.05,d-.6)
- for(let i=0;i<3;i++){
- const a=x+(rand()-.5)*w*.65,b=z+(rand()-.5)*d*.6
- props.box('#202f42',a,y+.21,b,2.7,.3,1.9);props.box(trim,a,y+.48,b,2.45,.4,1.65)
- for(let j=-4;j<5;j++)props.box('#314256',a+j*.24,y+.69,b,.15,.03,1.3)
- }
- const floors=Math.max(1,Math.round(h/3.35))
- for(let f=0;f<floors;f++){
- const level=o.base_y+f*h/floors
- props.box(trim,x,level+.17,z,w+.16,.24,d+.16)
- for(const axis of [0,1])for(const side of [-1,1]){
- const length=axis?d:w,count=Math.max(1,Math.floor(length/2.6))
- for(let i=0;i<count;i++){
- const offset=length*((i+.5)/count-.5),pw=length/count*(garage?.95:.71)
- function panel(batch:Batch,color:string,depth:number,width:number,height:number,dy:number){
- batch.box(color,x+(axis?side*(w/2+depth):offset),level+dy,z+(axis?offset:side*(d/2+depth)),axis?.045:width,height,axis?width:.045)
- }
- panel(props,'#101d2e',.022,pw+.24,2.25,1.65)
- const lit=rand()>(garage?.91:.58)
- panel(lit?lights:props,lit?['#e9ac65','#ffe2ad','#9cd1e7','#ba8461'][Math.floor(rand()*4)]:'#182b41',.055,pw,1.91,1.65)
- panel(props,'#172535',.085,pw,.1,2)
- panel(props,'#263547',.09,.09,2,1.65)
- panel(props,trim,.12,pw+.25,.13,.61)
- }
- }
- }
- if(o.id==='BLDG_LOFTS')props.box(trim,-4,3.91,13.3,5,.18,1.7)
- return mesh
+ }`,
+        );
+    };
+    const m = new T.Mesh(geo, mat);
+    m.position.y = o.base_y;
+    m.castShadow = m.receiveShadow = true;
+    world.add(m);
+    return m;
+  }
+  const tower = o.kind === "building",
+    garage = o.id === "BLDG_GARAGE";
+  const mesh = new T.Mesh(
+    new T.BoxGeometry(w, h, d),
+    new T.MeshStandardMaterial({
+      color: tower ? o.color : o.kind === "hedge" ? "#578548" : "#92a3b7",
+    }),
+  );
+  mesh.position.set(x, y - h / 2, z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  world.add(mesh);
+  const trim = "#7b8ca1";
+  props.box(trim, x, y + 0.035, z, w + 0.16, 0.07, d + 0.16);
+  if (!tower) return mesh;
+  props.box("#344359", x, y + 0.09, z, w - 0.6, 0.05, d - 0.6);
+  for (let i = 0; i < 3; i++) {
+    const a = x + (rand() - 0.5) * w * 0.65,
+      b = z + (rand() - 0.5) * d * 0.6;
+    props.box("#202f42", a, y + 0.21, b, 2.7, 0.3, 1.9);
+    props.box(trim, a, y + 0.48, b, 2.45, 0.4, 1.65);
+    for (let j = -4; j < 5; j++)
+      props.box("#314256", a + j * 0.24, y + 0.69, b, 0.15, 0.03, 1.3);
+  }
+  const floors = Math.max(1, Math.round(h / 3.35));
+  for (let f = 0; f < floors; f++) {
+    const level = o.base_y + (f * h) / floors;
+    props.box(trim, x, level + 0.17, z, w + 0.16, 0.24, d + 0.16);
+    for (const axis of [0, 1])
+      for (const side of [-1, 1]) {
+        const length = axis ? d : w,
+          count = Math.max(1, Math.floor(length / 2.6));
+        for (let i = 0; i < count; i++) {
+          const offset = length * ((i + 0.5) / count - 0.5),
+            pw = (length / count) * (garage ? 0.95 : 0.71);
+          function panel(
+            batch: Batch,
+            color: string,
+            depth: number,
+            width: number,
+            height: number,
+            dy: number,
+          ) {
+            batch.box(
+              color,
+              x + (axis ? side * (w / 2 + depth) : offset),
+              level + dy,
+              z + (axis ? offset : side * (d / 2 + depth)),
+              axis ? 0.045 : width,
+              height,
+              axis ? width : 0.045,
+            );
+          }
+          panel(props, "#101d2e", 0.022, pw + 0.24, 2.25, 1.65);
+          const lit = rand() > (garage ? 0.91 : 0.58);
+          panel(
+            lit ? lights : props,
+            lit
+              ? ["#e9ac65", "#ffe2ad", "#9cd1e7", "#ba8461"][
+                  Math.floor(rand() * 4)
+                ]
+              : "#182b41",
+            0.055,
+            pw,
+            1.91,
+            1.65,
+          );
+          panel(props, "#172535", 0.085, pw, 0.1, 2);
+          panel(props, "#263547", 0.09, 0.09, 2, 1.65);
+          panel(props, trim, 0.12, pw + 0.25, 0.13, 0.61);
+        }
+      }
+  }
+  if (o.id === "BLDG_LOFTS") props.box(trim, -4, 3.91, 13.3, 5, 0.18, 1.7);
+  return mesh;
 }
 
-function body(a:Actor|DynamicOccluder){
- const root=new T.Group(),part=new Batch(),lit=new Batch(),limbs:T.Group[]=[]
- if('kind' in a||a.role==='vehicle'){
- const truck='kind' in a
- if(truck){
- root.scale.set(a.size.width/10.5,a.size.height/3.6,a.size.depth/2.8)
- part.box('#202c38',0,.67,0,10.45,.52,2.68)
- part.box(a.color,1.05,2.13,0,8.4,2.94,2.8)
- part.box('#b6c5d5',-4.22,1.51,0,2.04,2.28,2.62)
- part.box('#162433',-4.51,2.01,0,1.5,.88,2.65)
- for(const s of [-1,1]){
- part.box('#125486',1.05,1.45,s*1.4,8.4,.39,.018)
- for(let j=-3;j<5;j++)part.box('#99acc2',j+.4,2.41,s*1.4,.046,1.84,.02)
- lit.box('#ffb84c',1,1.13,s*1.4,8,.065,.03)
- }
- }else{
- part.box(a.color,0,.57,0,4.65,.69,1.94)
- part.box('#233346',0,.38,0,4.7,.14,1.97)
- part.box('#182c41',-.12,1.12,0,2.5,.64,1.72)
- part.box(a.color,-.12,1.46,0,2.1,.16,1.76)
- for(const s of [-1,1]){
- part.add(new T.BoxGeometry(),a.color,s*1.29-.12,1.16,0,.14,.8,1.8,s*.68)
- part.box(a.color,-.14,1.13,.86*s,.11,.66,.08)
- }
- }
- for(const s of [-1,1]){
- for(const j of truck?[-4.14,2.84,4.13]:[-1.46,1.46]){
- const r=truck?.52:.37,z=s*(truck?1.24:.86)
- for(const hub of [false,true])part.add(new T.CylinderGeometry(1,1,1,18).rotateX(Math.PI/2),hub?'#8496ad':'#101522',j,r,z+(hub?.146*s:0),r*(hub?.55:1),r*(hub?.55:1),hub?.04:.29)
- }
- lit.box('#fff8d9',truck?-5.26:2.34,.72,s*(truck?1:.68),.09,.19,.49)
- lit.box('#ff462b',truck?5.26:-2.34,.7,s*(truck?1:.68),.09,.21,.48)
- }
- }else{
- root.scale.setScalar(a.height/1.8)
- part.add(new T.SphereGeometry(.155,12,10),'#dfb096',0,1.62,0,.88,1.08,.91)
- part.add(new T.SphereGeometry(.152,12,8),'#302f38',0,1.69,-.025,.98,.81,1)
- part.add(new T.CylinderGeometry(.244,.185,.63,10),a.color,0,1.16,0,1,1,.72)
- for(const side of [-1,1])for(const arm of [false,true]){
- const group=new T.Group(),piece=new Batch()
- group.position.set(side*(arm?.246:.11),arm?1.38:.88,0)
- piece.add(new T.CapsuleGeometry(arm?.076:.094,arm?.46:.63,4,8),arm?a.color:'#27394c',0,arm?-.245:-.395,0,1,1,1)
- piece.box(arm?'#ddab8d':'#141f2c',0,arm?-.55:-.82,arm?0:.06,.14,.12,arm?.13:.28)
- piece.finish(group);root.add(group);limbs.push(group)
- }
- }
- part.finish(root);lit.finish(root,true)
- return {root,move(t:number){
- const p=interpolateKeyframes(a.keyframes,t)
- if(!p)return
- root.position.set(p.x,p.y,p.z);root.rotation.y=-p.yaw
- if(limbs.length){
- const q=interpolateKeyframes(a.keyframes,t+.1)!
- const speed=Math.hypot(q.x-p.x,q.z-p.z)*10
- if(speed)root.rotation.y=Math.atan2(q.x-p.x,q.z-p.z)
- limbs.forEach((l,i)=>l.rotation.x=Math.sin(t*6)*Math.min(.54,speed*.7)*[1,-1,-1,1][i])
- }
- }}
+function body(a: Actor | DynamicOccluder) {
+  const root = new T.Group(),
+    part = new Batch(),
+    lit = new Batch(),
+    limbs: T.Group[] = [];
+  if ("kind" in a || a.role === "vehicle") {
+    const truck = "kind" in a;
+    if (truck) {
+      root.scale.set(
+        a.size.width / 10.5,
+        a.size.height / 3.6,
+        a.size.depth / 2.8,
+      );
+      part.box("#202c38", 0, 0.67, 0, 10.45, 0.52, 2.68);
+      part.box(a.color, 1.05, 2.13, 0, 8.4, 2.94, 2.8);
+      part.box("#b6c5d5", -4.22, 1.51, 0, 2.04, 2.28, 2.62);
+      part.box("#162433", -4.51, 2.01, 0, 1.5, 0.88, 2.65);
+      for (const s of [-1, 1]) {
+        part.box("#125486", 1.05, 1.45, s * 1.4, 8.4, 0.39, 0.018);
+        for (let j = -3; j < 5; j++)
+          part.box("#99acc2", j + 0.4, 2.41, s * 1.4, 0.046, 1.84, 0.02);
+        lit.box("#ffb84c", 1, 1.13, s * 1.4, 8, 0.065, 0.03);
+      }
+    } else {
+      part.box(a.color, 0, 0.57, 0, 4.65, 0.69, 1.94);
+      part.box("#233346", 0, 0.38, 0, 4.7, 0.14, 1.97);
+      part.box("#182c41", -0.12, 1.12, 0, 2.5, 0.64, 1.72);
+      part.box(a.color, -0.12, 1.46, 0, 2.1, 0.16, 1.76);
+      for (const s of [-1, 1]) {
+        part.add(
+          new T.BoxGeometry(),
+          a.color,
+          s * 1.29 - 0.12,
+          1.16,
+          0,
+          0.14,
+          0.8,
+          1.8,
+          s * 0.68,
+        );
+        part.box(a.color, -0.14, 1.13, 0.86 * s, 0.11, 0.66, 0.08);
+      }
+    }
+    for (const s of [-1, 1]) {
+      for (const j of truck ? [-4.14, 2.84, 4.13] : [-1.46, 1.46]) {
+        const r = truck ? 0.52 : 0.37,
+          z = s * (truck ? 1.24 : 0.86);
+        for (const hub of [false, true])
+          part.add(
+            new T.CylinderGeometry(1, 1, 1, 18).rotateX(Math.PI / 2),
+            hub ? "#8496ad" : "#101522",
+            j,
+            r,
+            z + (hub ? 0.146 * s : 0),
+            r * (hub ? 0.55 : 1),
+            r * (hub ? 0.55 : 1),
+            hub ? 0.04 : 0.29,
+          );
+      }
+      lit.box(
+        "#fff8d9",
+        truck ? -5.26 : 2.34,
+        0.72,
+        s * (truck ? 1 : 0.68),
+        0.09,
+        0.19,
+        0.49,
+      );
+      lit.box(
+        "#ff462b",
+        truck ? 5.26 : -2.34,
+        0.7,
+        s * (truck ? 1 : 0.68),
+        0.09,
+        0.21,
+        0.48,
+      );
+    }
+  } else {
+    root.scale.setScalar(a.height / 1.8);
+    part.add(
+      new T.SphereGeometry(0.155, 12, 10),
+      "#dfb096",
+      0,
+      1.62,
+      0,
+      0.88,
+      1.08,
+      0.91,
+    );
+    part.add(
+      new T.SphereGeometry(0.152, 12, 8),
+      "#302f38",
+      0,
+      1.69,
+      -0.025,
+      0.98,
+      0.81,
+      1,
+    );
+    part.add(
+      new T.CylinderGeometry(0.244, 0.185, 0.63, 10),
+      a.color,
+      0,
+      1.16,
+      0,
+      1,
+      1,
+      0.72,
+    );
+    for (const side of [-1, 1])
+      for (const arm of [false, true]) {
+        const group = new T.Group(),
+          piece = new Batch();
+        group.position.set(side * (arm ? 0.246 : 0.11), arm ? 1.38 : 0.88, 0);
+        piece.add(
+          new T.CapsuleGeometry(arm ? 0.076 : 0.094, arm ? 0.46 : 0.63, 4, 8),
+          arm ? a.color : "#27394c",
+          0,
+          arm ? -0.245 : -0.395,
+          0,
+          1,
+          1,
+          1,
+        );
+        piece.box(
+          arm ? "#ddab8d" : "#141f2c",
+          0,
+          arm ? -0.55 : -0.82,
+          arm ? 0 : 0.06,
+          0.14,
+          0.12,
+          arm ? 0.13 : 0.28,
+        );
+        piece.finish(group);
+        root.add(group);
+        limbs.push(group);
+      }
+  }
+  const painted = part.finish(root);
+  if (
+    painted &&
+    "role" in a &&
+    a.role === "vehicle" &&
+    painted.material instanceof T.MeshStandardMaterial
+  ) {
+    painted.material.metalness = 0.42;
+    painted.material.roughness = 0.29;
+  }
+  lit.finish(root, true);
+  return {
+    root,
+    move(t: number) {
+      const p = interpolateKeyframes(a.keyframes, t);
+      if (!p) return;
+      root.position.set(p.x, p.y, p.z);
+      root.rotation.y = -p.yaw;
+      if (limbs.length) {
+        const q = interpolateKeyframes(a.keyframes, t + 0.1)!;
+        const speed = Math.hypot(q.x - p.x, q.z - p.z) * 10;
+        if (speed) root.rotation.y = Math.atan2(q.x - p.x, q.z - p.z);
+        limbs.forEach(
+          (l, i) =>
+            (l.rotation.x =
+              Math.sin(t * 6) *
+              Math.min(0.54, speed * 0.7) *
+              [1, -1, -1, 1][i]),
+        );
+      }
+    },
+  };
 }
 
-export function buildWorld(c:ForensicCase){
- const world=new T.Group(),props=new Batch(),lights=new Batch(),rand=noise(),glare=halo()
- const floor=ground(c,world,props,lights,glare)
- const shells=c.obstacles.map(o=>structure(o,world,props,lights,rand))
- const details=[props.finish(world),lights.finish(world,true)]
- const bodies=new Map([...c.actors,...c.dynamic_occluders].map(a=>{
- const b=body(a);world.add(b.root);return [a.id,b]
- }))
- const sun=new T.DirectionalLight(0xffefdb,2.05)
- const b=c.bounds,span=Math.max(b.max_x-b.min_x,b.max_z-b.min_z)
- sun.position.set(-35,60,35);sun.castShadow=true
- Object.assign(sun.shadow.camera,{left:-span*.61,right:span*.61,top:span*.61,bottom:-span*.61,far:span+150})
- sun.shadow.camera.updateProjectionMatrix();sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.065
- const rim=new T.DirectionalLight(0x84caff,1.9);rim.position.set(5,4,-9)
- world.add(sun,rim,new T.HemisphereLight(0xb6d9ff,0x8f9fbd,1.25))
- const ghost=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,
- vertexShader:'varying vec3 n,v; void main(){vec4 p=modelViewMatrix*vec4(position,1.);v=-p.xyz;n=normalMatrix*normal;gl_Position=projectionMatrix*p;}',
- fragmentShader:'varying vec3 n,v;void main(){float f=pow(1.-abs(dot(normalize(n),normalize(v))),2.);gl_FragColor=vec4(.22,.76,1.,.055+.35*f+.06*step(.65,fract(gl_FragCoord.y*.25)));}'})
- const original=new Map<T.Mesh,T.Material|T.Material[]>()
- const edges=new T.Group(),wire=new T.LineBasicMaterial({color:0x53c9ff,transparent:true,opacity:.55,depthWrite:false})
- for(const m of shells){
- const line=new T.LineSegments(new T.EdgesGeometry(m.geometry),wire);line.position.copy(m.position);edges.add(line)
- }
- world.add(edges);edges.visible=false
- for(const o of [...shells,...c.dynamic_occluders.map(a=>bodies.get(a.id)!.root)])o.traverse(m=>{if(m instanceof T.Mesh)original.set(m,m.material)})
- function xray(on:boolean){
- edges.visible=on
- for(const [m,mat] of original){m.material=on?ghost:mat;m.castShadow=!on}
- details.forEach(m=>{if(m)m.visible=!on})
- }
- return {world,floor,shells,bodies,glare,xray,dispose(){xray(false);ghost.dispose();glare.dispose();disposeTree(world)}}
+export function buildWorld(c: ForensicCase) {
+  const world = new T.Group(),
+    props = new Batch(),
+    lights = new Batch(),
+    rand = noise(),
+    glare = halo();
+  const floor = ground(c, world, props, lights, glare);
+  const shells = c.obstacles.map((o) =>
+    structure(o, world, props, lights, rand),
+  );
+  const details = [props.finish(world), lights.finish(world, true)];
+  const bodies = new Map(
+    [...c.actors, ...c.dynamic_occluders].map((a) => {
+      const b = body(a);
+      world.add(b.root);
+      return [a.id, b];
+    }),
+  );
+  const sun = new T.DirectionalLight(0xffefdb, 2.05);
+  const b = c.bounds,
+    span = Math.max(b.max_x - b.min_x, b.max_z - b.min_z);
+  sun.position.set(-35, 60, 35);
+  sun.castShadow = true;
+  Object.assign(sun.shadow.camera, {
+    left: -span * 0.61,
+    right: span * 0.61,
+    top: span * 0.61,
+    bottom: -span * 0.61,
+    far: span + 150,
+  });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.normalBias = 0.065;
+  const rim = new T.DirectionalLight(0x84caff, 1.9);
+  rim.position.set(5, 4, -9);
+  world.add(sun, rim, new T.HemisphereLight(0xb6d9ff, 0x8f9fbd, 1.25));
+  const ghost = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    vertexShader:
+      "varying vec3 n,v; void main(){vec4 p=modelViewMatrix*vec4(position,1.);v=-p.xyz;n=normalMatrix*normal;gl_Position=projectionMatrix*p;}",
+    fragmentShader:
+      "varying vec3 n,v;void main(){float f=pow(1.-abs(dot(normalize(n),normalize(v))),2.);gl_FragColor=vec4(.22,.76,1.,.055+.35*f+.06*step(.65,fract(gl_FragCoord.y*.25)));}",
+  });
+  const original = new Map<T.Mesh, T.Material | T.Material[]>();
+  const edges = new T.Group(),
+    wire = new T.LineBasicMaterial({
+      color: 0x53c9ff,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+  for (const m of shells) {
+    const line = new T.LineSegments(new T.EdgesGeometry(m.geometry), wire);
+    line.position.copy(m.position);
+    edges.add(line);
+  }
+  world.add(edges);
+  edges.visible = false;
+  for (const o of [
+    ...shells,
+    ...c.dynamic_occluders.map((a) => bodies.get(a.id)!.root),
+  ])
+    o.traverse((m) => {
+      if (m instanceof T.Mesh) original.set(m, m.material);
+    });
+  function xray(on: boolean) {
+    edges.visible = on;
+    for (const [m, mat] of original) {
+      m.material = on ? ghost : mat;
+      m.castShadow = !on;
+    }
+    details.forEach((m) => {
+      if (m) m.visible = !on;
+    });
+  }
+  return {
+    world,
+    floor,
+    shells,
+    bodies,
+    glare,
+    xray,
+    dispose() {
+      xray(false);
+      ghost.dispose();
+      glare.dispose();
+      disposeTree(world);
+    },
+  };
 }
