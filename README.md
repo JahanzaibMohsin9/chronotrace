@@ -3,14 +3,17 @@
 Test witness statements against the physics of the scene. ChronoTrace rebuilds an incident in 3D, traces every sightline through buildings and passing traffic, checks every travel time, and uses the Z3 solver to prove which statements cannot all be true.
 
 [![Live demo](https://img.shields.io/badge/Live_demo-chronotrace.duckdns.org-007c66)](https://chronotrace.duckdns.org)
+[![Demo video](https://img.shields.io/badge/Demo_video-YouTube-c4302b)](https://youtu.be/T7tgdG8Zj0c)
 ![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS-2026-7356ed)
 [![License: MIT](https://img.shields.io/badge/License-MIT-195fa1)](LICENSE)
 ![Automated benchmarks](https://img.shields.io/badge/Automated_benchmarks-54%2F54-007c66)
 ![Control false positives](https://img.shields.io/badge/Control_false_positives-0%25-007c66)
-![Tests](https://img.shields.io/badge/Tests-106_passing-007c66)
+![Tests](https://img.shields.io/badge/Tests-108_passing-007c66)
 ![Z3 SMT/MaxSAT](https://img.shields.io/badge/Z3-SMT%2FMaxSAT-195fa1)
 
 ![Harbor Street reconstruction with sightlines, CCTV feed and the case timeline](docs/screenshots/overview.jpg)
+
+**[Watch the 2-minute demo video](https://youtu.be/T7tgdG8Zj0c)**
 
 ## Why it matters
 
@@ -107,7 +110,7 @@ Two test suites back the benchmark, and CI runs both on every push.
 
 | Suite | Tests | What it checks |
 | --- | ---: | --- |
-| Backend (`pytest`) | 61 | Proof invariants on all 7 scenes: the correction set restores consistency, wider time windows never add travel conflicts, results are deterministic. Also API contracts, rate limits, input caps, SMT replay, clock parsing and 12-thread analysis. |
+| Backend (`pytest`) | 63 | Proof invariants on all 7 scenes: the correction set restores consistency, wider time windows never add travel conflicts, results are deterministic. Also API contracts, forwarded-IP rate limits, offline cap bypass, input caps, SMT replay, clock parsing and 12-thread analysis. |
 | Studio (`vitest`) | 45 | The browser raycaster against 428 rays cast by the backend, the Director script, map framing, log import validation, and API error and stream handling. |
 
 Run `.\.venv\Scripts\python.exe -m pytest` in `backend`. In `frontend`, run `npm test`, `npx tsc --noEmit`, `npx eslint src` and `npm run build`. After changing scenes or geometry, refresh the studio fixtures with `.\.venv\Scripts\python.exe -m scripts.export_frontend_fixtures` in `backend`.
