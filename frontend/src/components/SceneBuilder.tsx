@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { importScene } from "@/lib/api";
+import { ApiError, MAX_UPLOAD_BYTES, importScene } from "@/lib/api";
 import type { Claim, ForensicCase, Vec3 } from "@/lib/types";
 
 export type Placement = "Witness" | "Camera" | "Vehicle" | "Wall" | "Target";
@@ -168,6 +168,8 @@ export default function SceneBuilder({
   const [query, setQuery] = useState(""),
     [status, message] = useState("");
   async function open(key: string, floor = false, file?: File) {
+    if (file && file.size > MAX_UPLOAD_BYTES)
+      return message("The plan image is larger than 6 MB. Use a smaller file.");
     message("Reading geometry…");
     try {
       const image = file
@@ -179,9 +181,11 @@ export default function SceneBuilder({
           })
         : undefined;
       load(await importScene(key, floor, image));
-    } catch {
+    } catch (e) {
       message(
-        "Import unavailable. Use an offline preset or check the address and Vision configuration.",
+        e instanceof ApiError && e.status === 429
+          ? e.message
+          : "Import unavailable. Use an offline preset or check the address and Vision configuration.",
       );
     }
   }

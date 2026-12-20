@@ -428,7 +428,13 @@ def extract_witness_statement(req: ExtractStatementRequest, progress=None) -> Ex
     # Tier 1: OpenAI gpt-6-luna
     if req.preferred_provider in ("auto", "openai") and openai_key:
         try:
-            client = OpenAI(api_key=openai_key, timeout=30.0, max_retries=0)
+            # Text replies take a few seconds. A stalled call falls through to the next
+            # tier quickly so the studio never waits long; photos get more time.
+            client = OpenAI(
+                api_key=openai_key,
+                timeout=30.0 if req.image_base64 else 12.0,
+                max_retries=0,
+            )
             user_content: list[dict] = []
             if req.statement_text.strip():
                 user_content.append(
@@ -514,7 +520,7 @@ def extract_witness_statement(req: ExtractStatementRequest, progress=None) -> Ex
     # Tier 2: DeepSeek deepseek-flash (text statements)
     if req.preferred_provider in ("auto", "deepseek") and deepseek_key and req.statement_text.strip():
         try:
-            client = OpenAI(api_key=deepseek_key, base_url=deepseek_base, timeout=15.0, max_retries=0)
+            client = OpenAI(api_key=deepseek_key, base_url=deepseek_base, timeout=8.0, max_retries=0)
             completion = client.chat.completions.create(
                 model=deepseek_model,
                 messages=[

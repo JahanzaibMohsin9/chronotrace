@@ -73,6 +73,9 @@ EOF
 cat > /etc/caddy/Caddyfile <<EOF
 $SITE {
 	handle /api/* {
+		request_body {
+			max_size 10MB
+		}
 		reverse_proxy 127.0.0.1:8010 {
 			flush_interval -1
 		}

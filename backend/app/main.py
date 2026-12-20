@@ -7,12 +7,13 @@ from fastapi.responses import StreamingResponse
 from .counsel import briefs, enhance
 from .intake import events
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .benchmark import run_benchmark_suite
 from .cases import get_all_cases
 from .extractor import extract_witness_statement, get_provider_status
 from .geometry import evaluate_observation_claim
+from .guard import rate_limit
 from .models import (
     AnalysisReport,
     AnalyzeRequest,
@@ -20,6 +21,7 @@ from .models import (
     Brief,
     ExtractStatementRequest,
     ExtractStatementResponse,
+    MAX_IMAGE_CHARS,
     ForensicCase,
     RayHitProof,
 )
@@ -35,6 +37,9 @@ app = FastAPI(
     ),
     version="1.0.0",
 )
+
+# Registered before CORS so that 429 responses still carry CORS headers.
+app.middleware("http")(rate_limit)
 
 allowed_origins = [
     o.strip()
@@ -120,9 +125,9 @@ def preset_scene(key: str):
 
 
 class SceneRequest(BaseModel):
-    query: str = ""
+    query: str = Field("", max_length=200)
     floorplan: bool = False
-    image: str | None = None
+    image: str | None = Field(None, max_length=MAX_IMAGE_CHARS)
 
 
 @app.post("/api/scene", response_model=ForensicCase)
@@ -140,7 +145,7 @@ def import_scene(req: SceneRequest):
 
 class CounselRequest(BaseModel):
     report: AnalysisReport
-    claim_id: str
+    claim_id: str = Field(max_length=80)
     enhance: bool = False
 
 

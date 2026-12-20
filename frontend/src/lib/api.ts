@@ -6,9 +6,35 @@ import type {
   HealthResponse,
 } from "./types";
 
+// Match the backend caps in app/models.py.
+export const MAX_STATEMENT_CHARS = 4000;
+export const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
+
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
   "http://127.0.0.1:8010";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// Turns an error response into a message the panels can show as is.
+async function apiError(res: Response, path: string): Promise<ApiError> {
+  if (res.status === 413)
+    return new ApiError("The upload is too large. Use a file under 6 MB.", 413);
+  let detail: unknown;
+  try {
+    detail = ((await res.json()) as { detail?: unknown }).detail;
+  } catch {}
+  if (typeof detail === "string") return new ApiError(detail, res.status);
+  if (Array.isArray(detail) && typeof detail[0]?.msg === "string")
+    return new ApiError(`Input rejected: ${detail[0].msg}.`, res.status);
+  return new ApiError(`API ${path} failed (${res.status}).`, res.status);
+}
 
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -19,10 +45,7 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
     },
     cache: "no-store",
   });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`API ${path} failed (${res.status}): ${text}`);
-  }
+  if (!res.ok) throw await apiError(res, path);
   return (await res.json()) as T;
 }
 
@@ -81,7 +104,8 @@ export async function extractStatementApi(
       preferred_provider: params.preferredProvider,
     }),
   });
-  if (!stream.ok || !stream.body)
+  if (!stream.ok) throw await apiError(stream, "/api/intake");
+  if (!stream.body)
     throw Error("Cannot reach intake. Check the connection and retry.");
   const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";

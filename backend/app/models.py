@@ -276,16 +276,21 @@ class AnalyzeRequest(BaseModel):
     t_focus_sec: Optional[float] = None
 
 
+# Input caps for requests that reach paid AI providers. A 6 MiB image is about
+# 8.4 million characters as a base64 data URL.
+MAX_STATEMENT_CHARS = 4000
+MAX_IMAGE_CHARS = 9_000_000
+
+
 class ExtractStatementRequest(BaseModel):
     case: ForensicCase
-    author_name: str = "New Witness"
+    author_name: str = Field("New Witness", max_length=80)
     source_type: Literal["witness", "suspect", "sensor", "gps", "keycard", "camera"] = (
         "witness"
     )
-    statement_text: str = ""
-    image_base64: Optional[str] = (
-        None  # optional photo of handwritten note / floorplan for gpt-6-luna vision
-    )
+    statement_text: str = Field("", max_length=MAX_STATEMENT_CHARS)
+    # Optional photo of a handwritten note or floorplan for vision extraction.
+    image_base64: Optional[str] = Field(None, max_length=MAX_IMAGE_CHARS)
     preferred_provider: Literal["auto", "openai", "deepseek", "offline"] = "auto"
 
 
