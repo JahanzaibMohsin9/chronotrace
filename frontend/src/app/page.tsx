@@ -34,7 +34,7 @@ export default function ChronoTraceStudioPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  const [currentTimeSec, setCurrentTimeSec] = useState<number>(255);
+  const [currentTimeSec, setCurrentTimeSec] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [povClaimId, setPovClaimId] = useState<string | null>(null);
@@ -116,7 +116,7 @@ export default function ChronoTraceStudioPage() {
           setActiveCase(initial);
           // Start Harbor Street at the iconic 20:14:15 moving-truck moment!
           setCurrentTimeSec(
-            initial.id === "harbor-street-hit-and-run" ? 255 : 10
+            initial.initial_time
           );
           await runAnalysis(initial);
         }
@@ -168,18 +168,14 @@ export default function ChronoTraceStudioPage() {
     if (!found) return;
     // Clone clean copy so edits don't mutate preset bank
     const fresh: ForensicCase = JSON.parse(JSON.stringify(found));
-    setActiveCase(fresh);
+    setActiveCase(fresh);setReport(null);
     setPovClaimId(null);
     setXRayMode(false);
     setHighlightedKinematic(null);
     setPinMoveClaimId(null);
     setIsPlaying(false);
     setCurrentTimeSec(
-      fresh.id === "harbor-street-hit-and-run"
-        ? 255
-        : fresh.id === "meridian-gallery-vault"
-        ? 10
-        : 0
+      fresh.initial_time
     );
     scheduleAnalysis(fresh);
   };
@@ -328,7 +324,7 @@ export default function ChronoTraceStudioPage() {
               report={report}
               currentTimeSec={currentTimeSec}
               povClaimId={povClaimId}
-              onExitPov={() => setPovClaimId(null)}
+              onView={setPovClaimId} onExitPov={() => setPovClaimId(null)}
               xRayMode={xRayMode}
               onToggleXRay={() => setXRayMode((v) => !v)}
               highlightedKinematic={highlightedKinematic}
