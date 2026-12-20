@@ -143,10 +143,9 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
               >
                 Verification benchmark
               </h2>
-              <p className="text-xs text-slate-400">
-                Live execution of Z3 SMT Unsat Cores, Weighted MaxSAT &amp; 3D
-                Static/Dynamic Raycasting across consistent controls and
-                physical contradictions
+              <p className="hidden sm:block text-xs text-slate-400">
+                Geometry, travel constraints, sensor checks and offline
+                extraction
               </p>
             </div>
           </div>

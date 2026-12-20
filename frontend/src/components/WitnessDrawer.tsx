@@ -101,6 +101,17 @@ export default function WitnessDrawer({
 
   const handleExtract = async () => {
     if (!statementText.trim() && !imageBase64) return;
+    if (
+      imageBase64 &&
+      !statementText.trim() &&
+      provider !== "openai" &&
+      provider !== "auto"
+    ) {
+      setErrMsg(
+        "For photo transcription select OpenAI or Auto. For offline analysis, type the text in the note.",
+      );
+      return;
+    }
     setExtracting(true);
     setErrMsg(null);
     try {
@@ -112,6 +123,16 @@ export default function WitnessDrawer({
         imageBase64,
         preferredProvider: provider,
       });
+      if (
+        imageBase64 &&
+        res.provider_used !== "openai" &&
+        !statementText.trim()
+      ) {
+        setErrMsg(
+          "Vision unavailable. Enter the note as text to analyze it locally.",
+        );
+        return;
+      }
       setLastMeta({
         provider: res.provider_used,
         model: res.model_used,
