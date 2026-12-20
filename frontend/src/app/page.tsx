@@ -262,7 +262,7 @@ export default function ChronoTraceStudioPage() {
     setIsPlaying(false);
     setPovClaimId(time !== undefined ? ids[0] : null);
     const k = report?.kinematic_contradictions.find(
-      (k) => k.claim_ids[0] === ids[0],
+      (k) => ids.length===k.claim_ids.length && ids.every(id=>k.claim_ids.includes(id)),
     );
     setHighlightedKinematic(null);
     setTrialRoute(

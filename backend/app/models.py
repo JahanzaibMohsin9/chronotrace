@@ -189,6 +189,7 @@ class RayHitProof(BaseModel):
 
 
 class KinematicProof(BaseModel):
+    min_total_drift_sec: float | None = None
     reach: list[tuple[float, float, float, float]] = Field(default_factory=list)
     contradiction_id: str
     actor_id: str

@@ -1,19 +1,17 @@
 from __future__ import annotations
 
 import math
-import threading
 import time
 from collections import defaultdict
 from typing import Optional
 
 import z3
 
-# z3's Python API shares one global context that is not thread-safe, and
-# FastAPI runs sync endpoints on a thread pool. Overlapping requests can
-# corrupt the context, so all solver work is serialized.
-_Z3_LOCK = threading.RLock()
-
-from .geometry import reach_field, compute_navigable_shortest_path, evaluate_observation_claim
+from .geometry import (
+    reach_field,
+    compute_navigable_shortest_path,
+    evaluate_observation_claim,
+)
 from .models import (
     AmbiguityAlert,
     AnalysisReport,
@@ -27,14 +25,16 @@ from .models import (
 )
 
 TRANSPORT_SPEED_CAP_MPS: dict[str, float] = {
-    "walk": 2.2,         # Brisk human walking upper bound (~7.9 km/h)
+    "walk": 2.2,  # Brisk human walking upper bound (~7.9 km/h)
     "indoor_walk": 2.0,  # Indoor hallway brisk walk (~7.2 km/h)
-    "run": 5.5,          # Fast sustained human run (~19.8 km/h)
-    "vehicle": 18.0,     # Urban street driving (~65 km/h)
+    "run": 5.5,  # Fast sustained human run (~19.8 km/h)
+    "vehicle": 18.0,  # Urban street driving (~65 km/h)
 }
 
 
-def _claim_effective_speed(claim_a: Claim, claim_b: Claim, actor_default: float) -> float:
+def _claim_effective_speed(
+    claim_a: Claim, claim_b: Claim, actor_default: float
+) -> float:
     """Select the generous upper-bound physical speed between two claims for the same actor."""
     speeds = [actor_default]
     for c in (claim_a, claim_b):
@@ -67,6 +67,7 @@ def _to_float(val: z3.ExprRef) -> float:
 
 
 def _solve_kinematic_pair_z3(
+    ctx: z3.Context,
     c1: Claim,
     c2: Claim,
     actor_name: str,
@@ -89,19 +90,19 @@ def _solve_kinematic_pair_z3(
     t2_hi = c2.t_center_sec + c2.uncertainty_sec
 
     # Pass 1: Z3 SMT Solver with assert_and_track to extract formal UNSAT core
-    s = z3.Solver()
+    s = z3.Solver(ctx=ctx)
     s.set(unsat_core=True)
-    t1 = z3.Real(f"t_{c1.id}")
-    t2 = z3.Real(f"t_{c2.id}")
+    t1 = z3.Real(f"t_{c1.id}", ctx=ctx)
+    t2 = z3.Real(f"t_{c2.id}", ctx=ctx)
 
     lbl_c1 = f"CLAIM_{c1.id}_WINDOW[{t1_lo:.0f},{t1_hi:.0f}]"
     lbl_c2 = f"CLAIM_{c2.id}_WINDOW[{t2_lo:.0f},{t2_hi:.0f}]"
     lbl_kin = f"NAV_KINEMATICS(abs(t1-t2)>={dt_min_required:.1f}s)"
 
-    s.assert_and_track(z3.And(t1 >= t1_lo, t1 <= t1_hi), lbl_c1)
-    s.assert_and_track(z3.And(t2 >= t2_lo, t2 <= t2_hi), lbl_c2)
+    s.assert_and_track(z3.And(t1 >= t1_lo, t1 <= t1_hi, ctx), lbl_c1)
+    s.assert_and_track(z3.And(t2 >= t2_lo, t2 <= t2_hi, ctx), lbl_c2)
     s.assert_and_track(
-        z3.Or(t2 - t1 >= dt_min_required, t1 - t2 >= dt_min_required),
+        z3.Or(t2 - t1 >= dt_min_required, t1 - t2 >= dt_min_required, ctx),
         lbl_kin,
     )
 
@@ -111,31 +112,41 @@ def _solve_kinematic_pair_z3(
     core_labels = [str(x) for x in s.unsat_core()]
 
     # Pass 2: Z3 Optimize parametric sensitivity — minimum extra clock drift (per claim) to restore SAT
-    opt = z3.Optimize()
-    t1_p = z3.Real("t1_p")
-    t2_p = z3.Real("t2_p")
-    drift = z3.Real("clock_drift_sec")
+    opt = z3.Optimize(ctx=ctx)
+    t1_p = z3.Real("t1_p", ctx=ctx)
+    t2_p = z3.Real("t2_p", ctx=ctx)
+    drift = z3.Real("clock_drift_sec", ctx=ctx)
     opt.add(drift >= 0)
     opt.add(t1_p >= t1_lo - drift, t1_p <= t1_hi + drift)
     opt.add(t2_p >= t2_lo - drift, t2_p <= t2_hi + drift)
-    opt.add(z3.Or(t2_p - t1_p >= dt_min_required, t1_p - t2_p >= dt_min_required))
+    opt.add(z3.Or(t2_p - t1_p >= dt_min_required, t1_p - t2_p >= dt_min_required, ctx))
     opt.minimize(drift)
     min_drift_sec = 0.0
     if opt.check() == z3.sat:
-        min_drift_sec = math.ceil(_to_float(opt.model()[drift])*100)/100
+        min_drift_sec = math.ceil(_to_float(opt.model()[drift]) * 100) / 100
 
     # Maximum physically available time across the full uncertainty intervals
     max_available = round(max(abs(t2_hi - t1_lo), abs(t1_hi - t2_lo)), 2)
-    speed = z3.Real("speed_mps")
-    speed_opt = z3.Optimize()
+    speed = z3.Real("speed_mps", ctx=ctx)
+    speed_opt = z3.Optimize(ctx=ctx)
     speed_opt.add(speed >= 0, speed * max_available >= effective_dist)
     speed_opt.minimize(speed)
-    req_speed = math.ceil(_to_float(speed_opt.model()[speed])*100)/100 if speed_opt.check() == z3.sat else 0
+    req_speed = (
+        math.ceil(_to_float(speed_opt.model()[speed]) * 100) / 100
+        if speed_opt.check() == z3.sat
+        else 0
+    )
 
     # Keep the tracked assumptions active when replayed outside the Python solver.
-    smt_trace = s.sexpr() + "\n" + "\n".join(
-        f"(assert {z3.Bool(name).sexpr()})" for name in (lbl_c1, lbl_c2, lbl_kin)
-    ) + "\n(check-sat)"
+    smt_trace = (
+        s.sexpr()
+        + "\n"
+        + "\n".join(
+            f"(assert {z3.Bool(name, ctx=ctx).sexpr()})"
+            for name in (lbl_c1, lbl_c2, lbl_kin)
+        )
+        + "\n(check-sat)"
+    )
 
     explanation = (
         f"{actor_name} cannot travel from {lm1_name} to {lm2_name} "
@@ -170,21 +181,11 @@ def _solve_kinematic_pair_z3(
     )
 
 
-def analyze_case(case: ForensicCase, t_focus_sec: Optional[float] = None) -> AnalysisReport:
-    """Thread-safe entry point: see `_analyze_case_unlocked`."""
-    with _Z3_LOCK:
-        return _analyze_case_unlocked(case, t_focus_sec)
-
-
-def _analyze_case_unlocked(
-    case: ForensicCase, t_focus_sec: Optional[float] = None
+def analyze_case(
+    case: ForensicCase, t_focus_sec: Optional[float] = None, progress=None
 ) -> AnalysisReport:
-    """
-    Run the complete ChronoTrace Neuro-Symbolic 3-Pass Verification Pipeline:
-      - 3D Optical Raycasting (static + dynamic temporal occlusion)
-      - Navigable A* Shortest-Path Kinematics + Z3 Pass 1 (SMT Unsat Core) + Pass 2 (Clock-Drift Sensitivity)
-      - Z3 Pass 3 (Weighted MaxSAT Minimal Correction Set / Witness Credibility Graph)
-    """
+    """Each request owns its Z3 arena. Only plain Python data leaves the call."""
+    ctx = z3.Context()
     t0 = time.perf_counter()
 
     lm_map = {lm.id: lm for lm in case.landmarks}
@@ -210,6 +211,9 @@ def _analyze_case_unlocked(
                     if proof.window_clear_ratio <= 0.6:
                         optically_falsified_ids.add(claim.id)
 
+    if progress:
+        progress(4, len(optical_proofs))
+
     # 2. Navigable-Path Kinematic Verification (Pass 1 UNSAT Core + Pass 2 Sensitivity Margin)
     claims_by_actor: dict[str, list[Claim]] = defaultdict(list)
     for c in active_claims:
@@ -220,12 +224,16 @@ def _analyze_case_unlocked(
 
     path_cache: dict[tuple[str, str], tuple[float, float, list[Vec2]]] = {}
 
-    def get_pair_geometry(lm_id_1: str, lm_id_2: str) -> tuple[float, float, list[Vec2]]:
+    def get_pair_geometry(
+        lm_id_1: str, lm_id_2: str
+    ) -> tuple[float, float, list[Vec2]]:
         key = (lm_id_1, lm_id_2)
         if key in path_cache:
             return path_cache[key]
         l1, l2 = lm_map[lm_id_1], lm_map[lm_id_2]
-        euclid = math.hypot(l2.position.x - l1.position.x, l2.position.z - l1.position.z)
+        euclid = math.hypot(
+            l2.position.x - l1.position.x, l2.position.z - l1.position.z
+        )
         nav_dist, waypoints = compute_navigable_shortest_path(
             case,
             Vec2(x=l1.position.x, z=l1.position.z),
@@ -255,7 +263,9 @@ def _analyze_case_unlocked(
                 if c1.landmark_id == c2.landmark_id:
                     continue
                 l1, l2 = lm_map[c1.landmark_id], lm_map[c2.landmark_id]
-                euclid, nav_dist, waypoints = get_pair_geometry(c1.landmark_id, c2.landmark_id)
+                euclid, nav_dist, waypoints = get_pair_geometry(
+                    c1.landmark_id, c2.landmark_id
+                )
                 # Fairly subtract landmark spatial uncertainty radii so close landmarks don't false-trigger
                 effective_dist = max(0.0, nav_dist - (l1.radius + l2.radius))
                 if effective_dist <= 0.5:
@@ -265,6 +275,7 @@ def _analyze_case_unlocked(
                 kinematic_edges.append((c1, c2, dt_min_required))
 
                 k_proof = _solve_kinematic_pair_z3(
+                    ctx,
                     c1=c1,
                     c2=c2,
                     actor_name=actor_name,
@@ -278,16 +289,33 @@ def _analyze_case_unlocked(
                 )
                 if k_proof is not None:
                     k_proof.reach = reach_field(case, l1, l2)
+                    # Include the exact midpoint of the radius-adjusted smoothed route.
+                    if nav_dist < 9999:
+                        remaining = l1.radius + effective_dist / 2
+                        for a, b in zip(waypoints, waypoints[1:]):
+                            length = math.hypot(b.x - a.x, b.z - a.z)
+                            if length and remaining <= length:
+                                f = remaining / length
+                                k_proof.reach.append(
+                                    (
+                                        a.x + f * (b.x - a.x),
+                                        a.z + f * (b.z - a.z),
+                                        effective_dist / 2,
+                                        effective_dist / 2,
+                                    )
+                                )
+                                break
+                            remaining -= length
                     kinematic_contradictions.append(k_proof)
 
     # 3. Pass 3: Unified Global Z3 Optimize (Weighted MaxSAT) Minimal Correction Set
-    opt = z3.Optimize()
+    opt = z3.Optimize(ctx=ctx)
     b_vars: dict[str, z3.BoolRef] = {}
     t_vars: dict[str, z3.ArithRef] = {}
 
     for c in active_claims:
-        bv = z3.Bool(f"keep_{c.id}")
-        tv = z3.Real(f"time_{c.id}")
+        bv = z3.Bool(f"keep_{c.id}", ctx=ctx)
+        tv = z3.Real(f"time_{c.id}", ctx=ctx)
         b_vars[c.id] = bv
         t_vars[c.id] = tv
 
@@ -298,16 +326,23 @@ def _analyze_case_unlocked(
                 z3.And(
                     tv >= c.t_center_sec - c.uncertainty_sec,
                     tv <= c.t_center_sec + c.uncertainty_sec,
+                    ctx,
                 ),
+                ctx=ctx,
             )
         )
 
         # Optical falsification is a hard physical impossibility
         if c.id in optically_falsified_ids:
-            opt.add(z3.Not(bv))
+            opt.add(z3.Not(bv, ctx=ctx))
 
         # Weighted MaxSAT soft preference: preserve hard sensors > independent witnesses > suspect alibis
-        if c.is_hard_evidence or c.source_type in ("sensor", "gps", "keycard", "camera"):
+        if c.is_hard_evidence or c.source_type in (
+            "sensor",
+            "gps",
+            "keycard",
+            "camera",
+        ):
             weight = 10
         elif c.source_type == "suspect":
             weight = 2
@@ -319,11 +354,13 @@ def _analyze_case_unlocked(
     for c1, c2, dt_min_req in kinematic_edges:
         opt.add(
             z3.Implies(
-                z3.And(b_vars[c1.id], b_vars[c2.id]),
+                z3.And(b_vars[c1.id], b_vars[c2.id], ctx),
                 z3.Or(
                     t_vars[c2.id] - t_vars[c1.id] >= dt_min_req,
                     t_vars[c1.id] - t_vars[c2.id] >= dt_min_req,
+                    ctx,
                 ),
+                ctx=ctx,
             )
         )
 
@@ -340,6 +377,23 @@ def _analyze_case_unlocked(
                 minimal_correction_set.append(c.id)
     else:
         minimal_correction_set = [c.id for c in active_claims]
+
+    for actor_id, group in claims_by_actor.items():
+        if len(group) < 3 or not any(q.id in minimal_correction_set for q in group):
+            continue
+        if any(k.actor_id == actor_id for k in kinematic_contradictions):
+            continue
+        actor = actor_map.get(actor_id)
+        chain = _chain_proof(
+            ctx,
+            case,
+            group,
+            actor.name if actor else actor_id,
+            [(a, b, dt) for a, b, dt in kinematic_edges if a.actor_id == actor_id],
+            get_pair_geometry,
+        )
+        if chain:
+            kinematic_contradictions.append(chain)
 
     # Build Source Credibility breakdown
     by_source: dict[str, list[Claim]] = defaultdict(list)
@@ -367,7 +421,11 @@ def _analyze_case_unlocked(
 
     global_status = (
         "CONTRADICTION_UNSAT"
-        if (len(minimal_correction_set) > 0 or len(kinematic_contradictions) > 0 or len(optically_falsified_ids) > 0)
+        if (
+            len(minimal_correction_set) > 0
+            or len(kinematic_contradictions) > 0
+            or len(optically_falsified_ids) > 0
+        )
         else "CONSISTENT_SAT"
     )
 
@@ -411,4 +469,100 @@ def _analyze_case_unlocked(
         ),
         ambiguity_alerts=ambiguity_alerts,
         solver_runtime_ms=elapsed_ms,
+    )
+
+
+def _chain_proof(ctx, case, claims, name, edges, geometry):
+    """Recheck all kept-together constraints, including non-adjacent pairs.
+
+    Preserve the disjunction used by MaxSAT when clock windows overlap. Sorting
+    the stops is for the displayed itinerary only.
+    """
+    ordered = sorted(claims, key=lambda q: q.t_center_sec)
+    landmarks = {p.id: p for p in case.landmarks}
+    solver = z3.Solver(ctx=ctx)
+    labels = []
+
+    def track(expr, label):
+        flag = z3.Bool(label, ctx=ctx)
+        solver.assert_and_track(expr, flag)
+        labels.append(flag)
+
+    times = {c.id: z3.Real(f"t_{c.id}", ctx=ctx) for c in ordered}
+    opt = z3.Optimize(ctx=ctx)
+    total = z3.Optimize(ctx=ctx)
+    bound = z3.Real("common_drift", ctx=ctx)
+    opt.add(bound >= 0)
+    shifts = []
+    for q in ordered:
+        t = times[q.id]
+        lo, hi = q.t_center_sec - q.uncertainty_sec, q.t_center_sec + q.uncertainty_sec
+        track(z3.And(t >= lo, t <= hi, ctx), f"window_{q.id}")
+        opt.add(t >= lo - bound, t <= hi + bound)
+        d = z3.Real("drift_" + q.id, ctx=ctx)
+        total.add(d >= 0, t >= lo - d, t <= hi + d)
+        shifts.append(d)
+    for a, b, dt in edges:
+        diff = times[b.id] - times[a.id]
+        rule = z3.Or(diff >= dt, -diff >= dt, ctx)
+        track(rule, f"travel_{a.id}_{b.id}")
+        opt.add(rule)
+        total.add(rule)
+    if solver.check() != z3.unsat:
+        return None
+    core = [str(v) for v in solver.unsat_core()]
+    trace = (
+        solver.sexpr()
+        + "\n"
+        + "\n".join(f"(assert {l.sexpr()})" for l in labels)
+        + "\n(check-sat)"
+    )
+    opt.minimize(bound)
+    total.minimize(z3.Sum(shifts))
+    if opt.check() != z3.sat or total.check() != z3.sat:
+        raise RuntimeError("Could not compute chain sensitivity")
+    common = math.ceil(_to_float(opt.model()[bound]) * 100) / 100
+    minimum = _to_float(total.model().eval(z3.Sum(shifts)))
+    route = []
+    nav = direct = required = 0.0
+    speeds = []
+    for a, b in zip(ordered, ordered[1:]):
+        first, last = landmarks[a.landmark_id], landmarks[b.landmark_id]
+        euclid, length, path = geometry(first.id, last.id)
+        route.extend(path[1:] if route else path)
+        direct += euclid
+        nav += length
+        speeds.append(_claim_effective_speed(a, b, 2.2))
+        required += max(0, length - first.radius - last.radius) / max(0.1, speeds[-1])
+    start, end = ordered[0], ordered[-1]
+
+    def window(q):
+        return q.t_center_sec - q.uncertainty_sec, q.t_center_sec + q.uncertainty_sec
+
+    ids = [q.id for q in ordered]
+    return KinematicProof(
+        contradiction_id="CHAIN-" + "-".join(ids),
+        actor_id=start.actor_id,
+        actor_name=name,
+        claim_ids=ids,
+        unsat_core_labels=core,
+        from_landmark_id=start.landmark_id,
+        from_landmark_name=landmarks[start.landmark_id].name,
+        to_landmark_id=end.landmark_id,
+        to_landmark_name=landmarks[end.landmark_id].name,
+        euclidean_distance_m=round(direct, 2),
+        navigable_distance_m=round(nav, 2),
+        navigable_path=route,
+        t1_interval=window(start),
+        t2_interval=window(end),
+        max_available_time_sec=window(end)[1] - window(start)[0],
+        min_required_time_sec=round(required, 2),
+        max_speed_mps=max(speeds),
+        required_speed_mps=0,
+        min_clock_drift_sec=common,
+        min_total_drift_sec=round(minimum, 6),
+        z3_smt_trace=trace,
+        explanation=f"{name} · {len(ids)} stops along {nav:.2f} m. Every pair fits separately. "
+        f"No joint schedule exists. Minimum total clock adjustment {minimum:.2f} s "
+        f"or widen every window by {common:.2f} s.",
     )

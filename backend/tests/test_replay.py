@@ -1,6 +1,6 @@
 from app.cases import build_harbor_street_case, build_consistent_control_case
 from app.models import Camera, Vec3
-from app.solver import analyze_case, _Z3_LOCK
+from app.solver import analyze_case
 import z3
 
 
@@ -8,11 +8,9 @@ def test_certificate_and_counterfactuals():
     case = build_harbor_street_case()
     k = analyze_case(case).kinematic_contradictions[0]
     assert k.reach
-    with _Z3_LOCK:
-        s = z3.Solver()
-        s.from_string(k.z3_smt_trace)
-        assert s.check() == z3.unsat
-        del s
+    s = z3.Solver(ctx=z3.Context())
+    s.from_string(k.z3_smt_trace)
+    assert s.check() == z3.unsat
     for speed in (False, True):
         trial = case.model_copy(deep=True)
         for c in trial.claims[:2]:
