@@ -677,3 +677,34 @@ input:focus-visible {
     right: 10px;
   }
 }
+
+.evidence select,.evidence input[type=text]{
+  color-scheme:dark;min-width:0;width:100%;border:1px solid #32465c;
+  background:#0b1625;border-radius:7px;padding:8px;color:#dbeafa;
+}
+.evidence label{font-size:12px;color:#bfd0df}
+.evidence output{float:right;color:var(--color-accent);font-family:var(--font-mono)}
+.evidence input[type=range]{display:block;width:100%;height:6px;margin:10px 0 14px;appearance:none;accent-color:#46ddff;border-radius:9px;background:#33465b;cursor:pointer}
+.evidence input[type=checkbox]{appearance:none;background:#314258;border-radius:18px;padding:2px;vertical-align:middle;width:30px;height:18px;cursor:pointer}
+.evidence input[type=checkbox]::before{content:"";display:block;border-radius:50%;width:14px;height:14px;background:white}
+.evidence input[type=checkbox]:checked{background:#197e9b}
+.evidence input[type=checkbox]:checked::before{transform:translateX(12px)}
+.evidence [role=alert]{margin-bottom:10px;border-left:3px solid #ff788a;padding:10px;background:#4d2334;color:#ffd1d8;border-radius:5px}
+.intake-tabs{display:flex;background:#07101c;padding:3px;border-radius:9px;margin-bottom:12px}
+.intake-tabs button,.batch label{display:flex;flex:1;justify-content:center;gap:7px;align-items:center;padding:8px;border-radius:7px;cursor:pointer}
+.intake-tabs [aria-pressed=true],.batch button,.brief button{background:#113b51;color:#88eaff}
+.batch label{border:1px dashed #4185a0;background:#102438;padding:24px 6px;margin-bottom:10px}
+.batch label:focus-within,.batch label:hover{border-color:cyan}
+.batch button{width:100%;justify-content:center}
+.batch p,.batch details{margin-top:8px}
+.batch pre{font-size:10px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+.trace,.brief{background:#091522;border:1px solid #24394f;border-radius:9px;padding:10px;margin:10px 0}
+.trace li{display:flex;justify-content:space-between;flex-wrap:wrap;color:#7f92a8;padding:4px 0}
+.trace li.done,.trace li.good{color:#73edc3}
+.trace li.running,.brief strong{color:#68dcff}
+.trace time,.trace small{font:10px/1.6 var(--font-mono);color:#a3b9ce}
+.trace small{width:100%}
+.brief ol{list-style:decimal;padding-left:18px}
+.brief li{margin:8px 0;line-height:1.5}
+.brief .studio-btn{white-space:normal;font-size:11px;height:auto;padding:7px}
+

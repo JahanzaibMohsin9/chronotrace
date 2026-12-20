@@ -202,6 +202,7 @@ export interface KinematicProof {
   max_speed_mps: number;
   required_speed_mps: number;
   min_clock_drift_sec: number;
+  min_total_drift_sec?: number | null;
   z3_smt_trace: string;
   explanation: string;
 }
@@ -231,7 +232,14 @@ export interface AmbiguityAlert {
   verbatim_quote: string;
 }
 
+export interface Brief {
+  id: string;
+  fact: string;
+  questions: [string, string];
+  provider: string;
+}
 export interface AnalysisReport {
+  briefs: Brief[];
   case_id: string;
   global_status: "CONSISTENT_SAT" | "CONTRADICTION_UNSAT";
   total_claims_evaluated: number;

@@ -48,15 +48,27 @@ export async function analyzeCaseApi(
   });
 }
 
-export async function extractStatementApi(params: {
-  caseData: ForensicCase;
-  authorName: string;
-  sourceType: "witness" | "suspect" | "sensor" | "gps" | "keycard" | "camera";
-  statementText: string;
-  imageBase64?: string | null;
-  preferredProvider: "auto" | "openai" | "deepseek" | "offline";
-}): Promise<ExtractStatementResponse> {
-  return apiJson<ExtractStatementResponse>("/api/extract", {
+export type Stage = { stage: number; at: string; ms: number; detail: string };
+export const enhanceBrief = (report: AnalysisReport, claim_id: string) =>
+  apiJson<import("./types").Brief>("/api/cross-examine", {
+    method: "POST",
+    body: JSON.stringify({ report, claim_id, enhance: true }),
+  });
+export async function extractStatementApi(
+  params: {
+    caseData: ForensicCase;
+    authorName: string;
+    sourceType: "witness" | "suspect" | "sensor" | "gps" | "keycard" | "camera";
+    statementText: string;
+    imageBase64?: string | null;
+    preferredProvider: "auto" | "openai" | "deepseek" | "offline";
+  },
+  onStage: (s: Stage) => void,
+  signal: AbortSignal,
+) {
+  const stream = await fetch(API_BASE + "/api/intake", {
+    headers: { "Content-Type": "application/json" },
+    signal,
     method: "POST",
     body: JSON.stringify({
       case: params.caseData,
@@ -67,6 +79,27 @@ export async function extractStatementApi(params: {
       preferred_provider: params.preferredProvider,
     }),
   });
+  if (!stream.ok || !stream.body)
+    throw Error("Cannot reach intake. Check the connection and retry.");
+  const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) throw Error("Intake ended early. Please retry.");
+    pending += value;
+    const lines = pending.split("\n");
+    pending = lines.pop()!;
+    for (const line of lines) {
+      const event = JSON.parse(line) as Stage & {
+        result?: ExtractStatementResponse;
+        report?: AnalysisReport;
+      };
+      const { stage, at, ms, detail, result, report } = event;
+      if (!stage) throw Error(detail);
+      onStage({ stage, at, ms, detail });
+      if (result && report) return { result, report };
+    }
+  }
 }
 
 export async function runBenchmarkApi(): Promise<BenchmarkSuiteReport> {

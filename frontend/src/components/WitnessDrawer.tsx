@@ -1,7 +1,7 @@
 "use client";
 
 import { dictate, ingestLog } from "@/lib/intake";
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Camera,
   CheckCircle2,
@@ -19,7 +19,7 @@ import type {
   ExtractStatementResponse,
   ForensicCase,
 } from "@/lib/types";
-import { extractStatementApi, formatCaseTime } from "@/lib/api";
+import { type Stage, extractStatementApi, formatCaseTime } from "@/lib/api";
 
 interface WitnessDrawerProps {
   onLog: (c: ForensicCase) => void;
@@ -27,7 +27,10 @@ interface WitnessDrawerProps {
   caseData: ForensicCase;
   report: AnalysisReport | null;
   onUpdateClaim: (claimId: string, patch: Partial<Claim>) => void;
-  onAddExtracted: (res: ExtractStatementResponse) => void;
+  onAddExtracted: (
+    res: ExtractStatementResponse,
+    report: AnalysisReport,
+  ) => void;
   pinMoveClaimId: string | null;
   onStartPinMove: (claimId: string) => void;
   onJumpToTime: (t: number) => void;
@@ -70,7 +73,44 @@ export default function WitnessDrawer({
   const [statementText, setStatementText] = useState("");
   const [provider, setProvider] = useState<
     "auto" | "openai" | "deepseek" | "offline"
-  >("offline");
+  >("auto");
+  const [batch, setBatch] = useState(false);
+  const [trace, setTrace] = useState<Stage[]>([]);
+  const [logStatus, setLogStatus] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), [caseData]);
+  const actor =
+    caseData.actors.find((a) => a.role === "suspect") ?? caseData.actors[0];
+  const site = caseData.landmarks[0];
+  const sample =
+    actor && site
+      ? [
+          "source_type,actor_id,t,landmark_id,x,z",
+          `gps,${actor.id},0,,${site.position.x},${site.position.z}`,
+          `keycard,${actor.id},${Math.min(5, caseData.duration_sec)},${(caseData.landmarks[1] ?? site).id},,`,
+        ].join("\n")
+      : "";
+  function importLog(raw: string) {
+    setLogStatus("");
+    try {
+      const updated = ingestLog(caseData, raw);
+      setErrMsg(null);
+      setLogStatus(
+        `${updated.claims.length - caseData.claims.length} records added`,
+      );
+      onLog(updated);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : "Check log format.");
+    }
+  }
+  async function readLog(file?: File) {
+    if (!file) return;
+    try {
+      importLog(await file.text());
+    } catch {
+      setErrMsg("Could not read this file.");
+    }
+  }
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [imageName, setImageName] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
@@ -115,14 +155,23 @@ export default function WitnessDrawer({
     setExtracting(true);
     setErrMsg(null);
     try {
-      const res = await extractStatementApi({
-        caseData,
-        authorName: authorName.trim() || "New Witness",
-        sourceType,
-        statementText,
-        imageBase64,
-        preferredProvider: provider,
-      });
+      setTrace([]);
+      setLastMeta(null);
+      const controller = new AbortController();
+      pending.current = controller;
+      const { result: res, report: solved } = await extractStatementApi(
+        {
+          caseData,
+          authorName: authorName.trim() || "New Witness",
+          sourceType,
+          statementText,
+          imageBase64,
+          preferredProvider: provider,
+        },
+        (s) => setTrace((prev) => [...prev, s]),
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
       if (
         imageBase64 &&
         res.provider_used !== "openai" &&
@@ -141,19 +190,25 @@ export default function WitnessDrawer({
         count: res.extracted_claims.length,
         notes: res.ambiguity_notes,
       });
-      onAddExtracted(res);
+      onAddExtracted(res, solved);
       setStatementText("");
       setImageBase64(null);
       setImageName(null);
     } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : "Extraction failed");
+      setErrMsg(
+        pending.current?.signal.aborted
+          ? "Scene changed. Retry with the current evidence."
+          : e instanceof Error
+            ? e.message
+            : "Extraction failed",
+      );
     } finally {
       setExtracting(false);
     }
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-800/90 bg-slate-950/90">
+    <div className="evidence flex h-full flex-col overflow-hidden rounded-xl border border-slate-800/90 bg-slate-950/90">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2.5">
         <div className="flex items-center gap-2">
@@ -178,190 +233,253 @@ export default function WitnessDrawer({
       {/* Live Neuro-Symbolic Statement Composer */}
       {composerOpen && (
         <div className="max-h-[80%] shrink-0 overflow-auto border-b border-slate-800 bg-slate-900/75 p-3 text-xs">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 font-semibold text-cyan-300">
-              <Sparkles className="h-3.5 w-3.5" />
-              Statement
-            </span>
-            <select
-              value={provider}
-              onChange={(e) =>
-                setProvider(
-                  e.target.value as "auto" | "openai" | "deepseek" | "offline",
-                )
-              }
-              className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-xs text-slate-300"
-            >
-              <option value="auto">
-                Auto (gpt-6-luna → DeepSeek → Offline)
-              </option>
-              <option value="openai">OpenAI gpt-6-luna (Vision+JSON)</option>
-              <option value="deepseek">Fast · DeepSeek Flash</option>
-              <option value="offline">Offline Deterministic ($0)</option>
-            </select>
-          </div>
-
-          <div className="mb-2 grid grid-cols-2 gap-2">
-            <input
-              type="text"
-              value={authorName}
-              onChange={(e) => setAuthorName(e.target.value)}
-              placeholder="Witness Name"
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-            />
-            <select
-              value={sourceType}
-              onChange={(e) =>
-                setSourceType(
-                  e.target.value as "witness" | "suspect" | "sensor",
-                )
-              }
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
-            >
-              <option value="witness">Eyewitness</option>
-              <option value="suspect">Suspect Alibi</option>
-              <option value="sensor">Hard Sensor / GPS</option>
-            </select>
-          </div>
-
-          <textarea
-            rows={3}
-            value={statementText}
-            onChange={(e) => setStatementText(e.target.value)}
-            placeholder="Type a plain-English witness statement mentioning landmarks & times..."
-            className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-          />
-
-          <div className="mb-2 flex items-center gap-2">
+          <nav className="intake-tabs">
             <button
-              className="studio-btn"
-              title="Uses browser speech recognition, which may send audio online"
-              onClick={() =>
-                dictate(
-                  (text) => setStatementText((prev) => prev + " " + text),
-                  () =>
-                    setErrMsg(
-                      "Speech unavailable. Enter the statement as text.",
-                    ),
-                )
-              }
+              aria-pressed={!batch}
+              disabled={extracting}
+              onClick={() => {
+                setBatch(false);
+                setErrMsg(null);
+              }}
             >
-              Dictate
+              <Sparkles size={14} /> Statement
             </button>
-            <label>
-              CSV / JSON log
-              <input
-                className="block w-44"
-                type="file"
-                accept=".csv,.json"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  try {
-                    onLog(ingestLog(caseData, await f.text()));
-                    setErrMsg(null);
-                  } catch (err) {
-                    setErrMsg(String(err));
-                  }
+            <button
+              aria-pressed={batch}
+              disabled={extracting}
+              onClick={() => {
+                setBatch(true);
+                setErrMsg(null);
+              }}
+            >
+              Batch Import
+            </button>
+          </nav>
+          {errMsg && <div role="alert">{errMsg}</div>}
+          {batch ? (
+            <div className="batch">
+              <label
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  void readLog(e.dataTransfer.files[0]);
                 }}
-              />
-            </label>
-          </div>
-          <details>
-            <summary>Log format and actor IDs</summary>
-            <code className="break-all">
-              source_type,actor_id,t,landmark_id,x,z
-              <br />
-              gps,{caseData.actors[0].id},0,,1,2
-              <br />
-              keycard,{caseData.actors[0].id},5,{caseData.landmarks[0].id},,
-            </code>
-            <p>
-              JSON accepts an array with the same fields. Time in case seconds,
-              local metres.
-            </p>
-            {caseData.actors.map((a) => (
-              <p key={a.id}>
-                {a.name} · {a.id}
-              </p>
-            ))}
-            {caseData.landmarks.map((a) => (
-              <p key={a.id}>
-                {a.name} · {a.id}
-              </p>
-            ))}
-          </details>
-          {(extracting || analyzing || lastMeta) && (
-            <p role="status" className="py-2 text-cyan-200">
-              Parse → Ground → Raycast → Z3 ·{" "}
-              {extracting ? "Extracting" : analyzing ? "Checking" : "Complete"}
-            </p>
-          )}
-          {/* Sample prompts */}
-          {caseData.suggested_live_prompts.length > 0 && (
-            <div className="mb-2 space-y-1">
-              <div className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                Sample statements
-              </div>
-              {caseData.suggested_live_prompts.map((p, i) => (
-                <button
-                  key={i}
-                  onClick={() => setStatementText(p)}
-                  className="block w-full truncate rounded border border-slate-800 bg-slate-950/80 px-2 py-1 text-left text-xs text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
-                >
-                  &ldquo;{p}&rdquo;
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Optional Vision Photo Upload (gpt-6-luna) + Submit */}
-          <div className="flex items-center justify-between gap-2">
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300 hover:border-cyan-500/50">
-              {imageName ? (
-                <Camera className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <Upload className="h-3.5 w-3.5 text-slate-400" />
+              >
+                <Upload size={19} /> Drop CSV or JSON, or browse
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept=".csv,.json"
+                  onChange={(e) => {
+                    void readLog(e.currentTarget.files?.[0]);
+                    e.currentTarget.value = "";
+                  }}
+                />
+              </label>
+              <button
+                className="studio-btn"
+                disabled={!sample || analyzing}
+                onClick={() => importLog(sample)}
+              >
+                Load Sample GPS + Keycard CSV
+              </button>
+              {!sample && (
+                <p>Place a subject and landmark to enable sample records.</p>
               )}
-              <span className="max-w-[130px] truncate">
-                {imageName ? imageName : "Note Photo (Vision)"}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleFileUpload}
-                className="hidden"
-              />
-            </label>
-
-            <button
-              onClick={handleExtract}
-              disabled={extracting || (!statementText.trim() && !imageBase64)}
-              className="rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow-[0_0_12px_rgba(6,182,212,0.35)] transition hover:bg-cyan-400 disabled:opacity-45"
-            >
-              {extracting ? "Extracting & Solving..." : "Extract & Verify"}
-            </button>
-          </div>
-
-          {errMsg && (
-            <div className="mt-2 rounded border border-rose-500/50 bg-rose-950/60 px-2 py-1 text-xs text-rose-200">
-              {errMsg}
+              {logStatus && (
+                <p className="good" role="status">
+                  {logStatus} · {analyzing ? "Checking…" : "Imported"}
+                </p>
+              )}
+              <details>
+                <summary>Log format and scene IDs</summary>
+                <pre>{sample || "source_type,actor_id,t,landmark_id,x,z"}</pre>
+                <p>
+                  Use case seconds and local metres. JSON accepts an array of
+                  records with the same fields.
+                </p>
+                {[...caseData.actors, ...caseData.landmarks].map((a) => (
+                  <p key={a.name + a.id}>
+                    {a.name} · {a.id}
+                  </p>
+                ))}
+              </details>
             </div>
-          )}
-
-          {lastMeta && (
-            <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-2 font-mono text-xs text-emerald-200">
-              <div>
-                Extracted {lastMeta.count} claim(s) via{" "}
-                <strong>{lastMeta.model}</strong> ({lastMeta.latency}ms · $
-                {lastMeta.cost.toFixed(5)})
+          ) : (
+            <>
+              <div className="mb-2 flex items-center justify-between">
+                <select
+                  aria-label="Extraction provider"
+                  value={provider}
+                  onChange={(e) =>
+                    setProvider(
+                      e.target.value as
+                        "auto" | "openai" | "deepseek" | "offline",
+                    )
+                  }
+                  className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-xs text-slate-300"
+                >
+                  <option value="auto">
+                    Auto (gpt-6-luna → DeepSeek → Offline)
+                  </option>
+                  <option value="openai">
+                    OpenAI gpt-6-luna (Vision+JSON)
+                  </option>
+                  <option value="deepseek">Fast · DeepSeek Flash</option>
+                  <option value="offline">Offline Deterministic ($0)</option>
+                </select>
               </div>
-              {lastMeta.notes.map((n, idx) => (
-                <div key={idx} className="mt-0.5 text-amber-300">
-                  ⚠ {n}
+
+              <div className="mb-2 grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={authorName}
+                  onChange={(e) => setAuthorName(e.target.value)}
+                  placeholder="Witness Name"
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                />
+                <select
+                  value={sourceType}
+                  onChange={(e) =>
+                    setSourceType(
+                      e.target.value as "witness" | "suspect" | "sensor",
+                    )
+                  }
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+                >
+                  <option value="witness">Eyewitness</option>
+                  <option value="suspect">Suspect Alibi</option>
+                  <option value="sensor">Hard Sensor / GPS</option>
+                </select>
+              </div>
+
+              <textarea
+                rows={3}
+                value={statementText}
+                onChange={(e) => setStatementText(e.target.value)}
+                placeholder="Type a plain-English witness statement mentioning landmarks & times..."
+                className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+              />
+
+              <div className="mb-2 flex items-center gap-2">
+                <button
+                  className="studio-btn"
+                  title="Uses browser speech recognition, which may send audio online"
+                  onClick={() =>
+                    dictate(
+                      (text) => setStatementText((prev) => prev + " " + text),
+                      () =>
+                        setErrMsg(
+                          "Speech unavailable. Enter the statement as text.",
+                        ),
+                    )
+                  }
+                >
+                  Dictate
+                </button>
+              </div>
+              {/* Sample prompts */}
+              {caseData.suggested_live_prompts.length > 0 && (
+                <div className="mb-2 space-y-1">
+                  <div className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                    Sample statements
+                  </div>
+                  {caseData.suggested_live_prompts.map((p, i) => (
+                    <button
+                      key={i}
+                      onClick={() => setStatementText(p)}
+                      className="block w-full truncate rounded border border-slate-800 bg-slate-950/80 px-2 py-1 text-left text-xs text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
+                    >
+                      &ldquo;{p}&rdquo;
+                    </button>
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+
+              {/* Optional Vision Photo Upload (gpt-6-luna) + Submit */}
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300 hover:border-cyan-500/50">
+                  {imageName ? (
+                    <Camera className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5 text-slate-400" />
+                  )}
+                  <span className="max-w-[130px] truncate">
+                    {imageName ? imageName : "Note Photo (Vision)"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                </label>
+
+                <button
+                  onClick={handleExtract}
+                  disabled={
+                    extracting || (!statementText.trim() && !imageBase64)
+                  }
+                  className="rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow-[0_0_12px_rgba(6,182,212,0.35)] transition hover:bg-cyan-400 disabled:opacity-45"
+                >
+                  {extracting ? "Extracting & Solving..." : "Extract & Verify"}
+                </button>
+              </div>
+
+              {(extracting || trace.length > 0) && (
+                <ol className="trace" role="status">
+                  {[
+                    "Intake / OCR",
+                    "Scene Catalog Grounding",
+                    "3D Raycast & Viewshed",
+                    "Z3 SMT/MaxSAT",
+                  ].map((title, i) => {
+                    const event = trace[i],
+                      next = trace[i + 1];
+                    return (
+                      <li
+                        key={title}
+                        className={next ? "done" : event ? "running" : ""}
+                      >
+                        <strong>
+                          {i + 1}. {title}
+                        </strong>
+                        {event && (
+                          <>
+                            <time>{event.at.slice(11, 23)} UTC</time>
+                            <small>
+                              {event.detail}
+                              {next &&
+                                " · " + (next.ms - event.ms).toFixed(2) + " ms"}
+                            </small>
+                          </>
+                        )}
+                      </li>
+                    );
+                  })}
+                  {trace[4] && (
+                    <li className="good">
+                      {trace[4].detail} · {trace[4].ms} ms total
+                    </li>
+                  )}
+                </ol>
+              )}
+              {lastMeta && (
+                <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-2 font-mono text-xs text-emerald-200">
+                  <div>
+                    Extracted {lastMeta.count} claim(s) via{" "}
+                    {lastMeta.provider.replaceAll("_", " ")} ·{" "}
+                    <strong>{lastMeta.model}</strong> ({lastMeta.latency}ms ·
+                    est. ${lastMeta.cost.toFixed(5)})
+                  </div>
+                  {lastMeta.notes.map((n, idx) => (
+                    <div key={idx} className="mt-0.5 text-amber-300">
+                      ⚠ {n}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -489,7 +607,15 @@ export default function WitnessDrawer({
                   {claim.camera &&
                     (["yaw", "pitch", "fov", "range_m"] as const).map((key) => (
                       <label key={key} className="block">
-                        {key} {claim.camera![key].toFixed(1)}
+                        {
+                          {
+                            yaw: "Yaw (°)",
+                            pitch: "Pitch (°)",
+                            fov: "Field of View (°)",
+                            range_m: "Sensor Range (m)",
+                          }[key]
+                        }{" "}
+                        <output>{claim.camera![key].toFixed(1)}</output>
                         <input
                           type="range"
                           min={key === "yaw" ? -180 : key === "pitch" ? -90 : 1}
@@ -519,7 +645,14 @@ export default function WitnessDrawer({
                       ["source_db", "ambient_db", "loss_per_wall_db"] as const
                     ).map((key) => (
                       <label className="block" key={key}>
-                        {key} {claim[key]}{" "}
+                        {
+                          {
+                            source_db: "Source Level (dB)",
+                            ambient_db: "Ambient Noise (dB)",
+                            loss_per_wall_db: "Wall Loss (dB)",
+                          }[key]
+                        }{" "}
+                        <output>{claim[key]}</output>
                         <input
                           type="range"
                           min="0"

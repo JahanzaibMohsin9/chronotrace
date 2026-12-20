@@ -12,7 +12,8 @@ import type {
   KinematicProof,
   RayHitProof,
 } from "@/lib/types";
-import { formatCaseTime } from "@/lib/api";
+import { useState } from "react";
+import { enhanceBrief, formatCaseTime } from "@/lib/api";
 interface Props {
   simulate: (
     ids: string[],
@@ -88,20 +89,7 @@ export default function ProofPanel({
           </summary>
           {p.measurement && <p>{p.measurement}</p>}
           <p>{p.explanation}</p>
-          {r.maxsat.minimal_correction_set.includes(p.claim_id) && (
-            <p>
-              Follow-up ·{" "}
-              {p.occluder_name
-                ? "Could the time or viewpoint differ? How did you identify the target beyond " +
-                  p.occluder_name +
-                  " at " +
-                  p.hit_distance_m +
-                  " m?"
-                : "Could the recording or position differ? What confirms the identification at " +
-                  p.ray_length_m +
-                  " m?"}
-            </p>
-          )}
+          <Examination id={p.claim_id} report={r} />
           {p.nearest_clear != null && (
             <button
               className="studio-btn"
@@ -144,21 +132,24 @@ export default function ProofPanel({
               <ChevronRight />
               <b>{k.actor_name.split(" (")[0]}</b>
               <span className="bad">
-                {(k.min_required_time_sec - k.max_available_time_sec).toFixed(
-                  1,
-                )}{" "}
-                s short
+                {k.min_total_drift_sec != null ? (
+                  "Joint conflict"
+                ) : (
+                  <>
+                    {" "}
+                    {(
+                      k.min_required_time_sec - k.max_available_time_sec
+                    ).toFixed(1)}{" "}
+                    s short
+                  </>
+                )}
               </span>
             </summary>
             <p>{k.explanation}</p>
-            <p>
-              Follow-up · Were the clocks synchronized? What route or transport
-              covered {k.navigable_distance_m} m in {k.max_available_time_sec}{" "}
-              s?
-            </p>
+            <Examination id={k.contradiction_id} report={r} />
             {k.navigable_distance_m < 9999 && (
               <>
-                <p>Test this pair in the full case</p>
+                <p>Test these claims in the full case</p>
                 {k.required_speed_mps > 0 && (
                   <button
                     className="studio-btn"
@@ -173,7 +164,7 @@ export default function ProofPanel({
                     simulate(k.claim_ids, 0, k.min_clock_drift_sec)
                   }
                 >
-                  Widen both by {k.min_clock_drift_sec} s
+                  Widen windows by {k.min_clock_drift_sec} s
                 </button>
               </>
             )}
@@ -221,5 +212,49 @@ export default function ProofPanel({
         <p>{r.responsible_ai_disclaimer}</p>
       </details>
     </div>
+  );
+}
+
+function Examination({ id, report }: { id: string; report: AnalysisReport }) {
+  const base = report.briefs.find((b) => b.id === id);
+  const [answer, setAnswer] = useState<{
+    report: AnalysisReport;
+    brief?: typeof base;
+    pending?: boolean;
+  }>();
+  if (!base) return null;
+  const active = answer?.report === report ? answer : null;
+  const brief = active?.brief ?? base;
+  return (
+    <section className="brief">
+      <strong>Cross-Examination Brief</strong>
+      <p>{base.fact}</p>
+      <ol>
+        {brief.questions.map((q) => (
+          <li key={q}>{q}</li>
+        ))}
+      </ol>
+      <button
+        className="studio-btn"
+        disabled={active?.pending || brief.provider === "gpt-6-luna"}
+        onClick={async () => {
+          setAnswer({ report, pending: true });
+          try {
+            setAnswer({ report, brief: await enhanceBrief(report, id) });
+          } catch {
+            setAnswer({ report });
+          }
+        }}
+      >
+        {active?.pending
+          ? "Reviewing proof…"
+          : brief.provider === "gpt-6-luna"
+            ? "AI Counsel · gpt-6-luna"
+            : "Enhance with AI Counsel (gpt-6-luna)"}
+      </button>
+      {active && !active.pending && brief.provider === "deterministic" && (
+        <p role="status">AI unavailable. Showing the local brief.</p>
+      )}
+    </section>
   );
 }
