@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import math
+import threading
 import time
 from collections import defaultdict
 from typing import Optional
 
 import z3
+
+# z3's Python API shares one global context that is not thread-safe, and
+# FastAPI runs sync endpoints on a thread pool. Overlapping requests can
+# corrupt the context, so all solver work is serialized.
+_Z3_LOCK = threading.RLock()
 
 from .geometry import compute_navigable_shortest_path, evaluate_observation_claim
 from .models import (
@@ -168,6 +174,14 @@ def _solve_kinematic_pair_z3(
 
 
 def analyze_case(case: ForensicCase, t_focus_sec: Optional[float] = None) -> AnalysisReport:
+    """Thread-safe entry point: see `_analyze_case_unlocked`."""
+    with _Z3_LOCK:
+        return _analyze_case_unlocked(case, t_focus_sec)
+
+
+def _analyze_case_unlocked(
+    case: ForensicCase, t_focus_sec: Optional[float] = None
+) -> AnalysisReport:
     """
     Run the complete ChronoTrace Neuro-Symbolic 3-Pass Verification Pipeline:
       - 3D Optical Raycasting (static + dynamic temporal occlusion)

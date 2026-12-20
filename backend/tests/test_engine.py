@@ -88,3 +88,14 @@ def test_api_endpoints_end_to_end():
     r_bench = client.get("/api/benchmark")
     assert r_bench.status_code == 200
     assert r_bench.json()["passed_cases"] == 25
+
+
+def test_concurrent_analysis_is_thread_safe():
+    """Parallel requests must not corrupt z3's shared global context."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.benchmark import run_benchmark_suite
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        reports = list(pool.map(lambda _: run_benchmark_suite(), range(4)))
+    assert all(r.passed_cases == r.total_cases for r in reports)
