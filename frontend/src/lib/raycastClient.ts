@@ -1,9 +1,4 @@
-import type {
-  DynamicOccluder,
-  MotionKeyframe,
-  Obstacle,
-  Vec3,
-} from "./types";
+import type { DynamicOccluder, MotionKeyframe, Obstacle, Vec3 } from "./types";
 
 /**
  * Exact client-side mirror of backend/app/geometry.py so Three.js can animate
@@ -11,7 +6,7 @@ import type {
  */
 export function interpolateKeyframes(
   keyframes: MotionKeyframe[],
-  t: number
+  t: number,
 ): MotionKeyframe | null {
   if (!keyframes || keyframes.length === 0) return null;
   const ordered = [...keyframes].sort((a, b) => a.t - b.t);
@@ -39,7 +34,7 @@ function rayAABBIntersect(
   origin: Vec3,
   target: Vec3,
   bmin: Vec3,
-  bmax: Vec3
+  bmax: Vec3,
 ): { dist: number; point: Vec3 } | null {
   const dx = target.x - origin.x;
   const dy = target.y - origin.y;
@@ -90,7 +85,7 @@ function rayOBBIntersect(
   width: number,
   height: number,
   depth: number,
-  yaw: number
+  yaw: number,
 ): { dist: number; point: Vec3 } | null {
   const cosY = Math.cos(-yaw);
   const sinY = Math.sin(-yaw);
@@ -110,7 +105,7 @@ function rayOBBIntersect(
     toLocal(origin),
     toLocal(target),
     { x: -width / 2, y: 0, z: -depth / 2 },
-    { x: width / 2, y: height, z: depth / 2 }
+    { x: width / 2, y: height, z: depth / 2 },
   );
   if (!hit) return null;
 
@@ -126,29 +121,61 @@ function rayOBBIntersect(
   };
 }
 
-function prism(origin:Vec3,target:Vec3,obs:Obstacle){
- const points=obs.footprint!
- const dx=target.x-origin.x,dy=target.y-origin.y,dz=target.z-origin.z
- let best=1
- const bottom=obs.base_y,top=bottom+obs.size.height
- for(const y of [bottom,top]){
- if(Math.abs(dy)<1e-9)break
- const t=(y-origin.y)/dy,x=origin.x+t*dx,z=origin.z+t*dz
- if(t<.001||t>.999)continue
- let inside=false
- points.forEach((a,i)=>{
- const b=points[(i+1)%points.length]
- if((a.z>z)!==(b.z>z)&&x<a.x+(b.x-a.x)*(z-a.z)/(b.z-a.z))inside=!inside
- })
- if(inside)best=Math.min(best,t)
- }
- points.forEach((a,i)=>{
- const b=points[(i+1)%points.length],ex=b.x-a.x,ez=b.z-a.z,det=dx*ez-dz*ex
- if(Math.abs(det)<1e-9)return
- const x=a.x-origin.x,z=a.z-origin.z,t=(x*ez-z*ex)/det,u=(x*dz-z*dx)/det
- if(t>=.001&&t<=.999&&u>=0&&u<=1&&origin.y+t*dy>=bottom&&origin.y+t*dy<=top)best=Math.min(best,t)
- })
- return best===1?null:{dist:best*Math.hypot(dx,dy,dz),point:{x:origin.x+best*dx,y:origin.y+best*dy,z:origin.z+best*dz}}
+function prism(origin: Vec3, target: Vec3, obs: Obstacle) {
+  const points = obs.footprint!;
+  const dx = target.x - origin.x,
+    dy = target.y - origin.y,
+    dz = target.z - origin.z;
+  let best = 1;
+  const bottom = obs.base_y,
+    top = bottom + obs.size.height;
+  for (const y of [bottom, top]) {
+    if (Math.abs(dy) < 1e-9) break;
+    const t = (y - origin.y) / dy,
+      x = origin.x + t * dx,
+      z = origin.z + t * dz;
+    if (t < 0.001 || t > 0.999) continue;
+    let inside = false;
+    points.forEach((a, i) => {
+      const b = points[(i + 1) % points.length];
+      if (
+        a.z > z !== b.z > z &&
+        x < a.x + ((b.x - a.x) * (z - a.z)) / (b.z - a.z)
+      )
+        inside = !inside;
+    });
+    if (inside) best = Math.min(best, t);
+  }
+  points.forEach((a, i) => {
+    const b = points[(i + 1) % points.length],
+      ex = b.x - a.x,
+      ez = b.z - a.z,
+      det = dx * ez - dz * ex;
+    if (Math.abs(det) < 1e-9) return;
+    const x = a.x - origin.x,
+      z = a.z - origin.z,
+      t = (x * ez - z * ex) / det,
+      u = (x * dz - z * dx) / det;
+    if (
+      t >= 0.001 &&
+      t <= 0.999 &&
+      u >= 0 &&
+      u <= 1 &&
+      origin.y + t * dy >= bottom &&
+      origin.y + t * dy <= top
+    )
+      best = Math.min(best, t);
+  });
+  return best === 1
+    ? null
+    : {
+        dist: best * Math.hypot(dx, dy, dz),
+        point: {
+          x: origin.x + best * dx,
+          y: origin.y + best * dy,
+          z: origin.z + best * dz,
+        },
+      };
 }
 
 export interface LiveRayResult {
@@ -163,7 +190,7 @@ export function castSightlineLiveClient(
   target: Vec3,
   obstacles: Obstacle[],
   dynamicOccluders: DynamicOccluder[],
-  tSec: number
+  tSec: number,
 ): LiveRayResult {
   let best: LiveRayResult = {
     status: "CLEAR",
@@ -176,16 +203,18 @@ export function castSightlineLiveClient(
     if (!obs.blocks_sight) continue;
     const hw = obs.size.width / 2;
     const hd = obs.size.depth / 2;
-    const hit = obs.footprint?.length ? prism(origin,target,obs) : rayAABBIntersect(
-      origin,
-      target,
-      { x: obs.center.x - hw, y: obs.base_y, z: obs.center.z - hd },
-      {
-        x: obs.center.x + hw,
-        y: obs.base_y + obs.size.height,
-        z: obs.center.z + hd,
-      }
-    );
+    const hit = obs.footprint?.length
+      ? prism(origin, target, obs)
+      : rayAABBIntersect(
+          origin,
+          target,
+          { x: obs.center.x - hw, y: obs.base_y, z: obs.center.z - hd },
+          {
+            x: obs.center.x + hw,
+            y: obs.base_y + obs.size.height,
+            z: obs.center.z + hd,
+          },
+        );
     if (hit && (best.hitDistanceM === null || hit.dist < best.hitDistanceM)) {
       best = {
         status: "BLOCKED_STATIC",
@@ -206,7 +235,7 @@ export function castSightlineLiveClient(
       dyn.size.width,
       dyn.size.height,
       dyn.size.depth,
-      kf.yaw
+      kf.yaw,
     );
     if (hit && (best.hitDistanceM === null || hit.dist < best.hitDistanceM)) {
       best = {

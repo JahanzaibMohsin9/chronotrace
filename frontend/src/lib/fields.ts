@@ -1,60 +1,112 @@
-import * as T from 'three'
-import type {Camera,ForensicCase,KinematicProof} from './types'
-import {interpolateKeyframes} from './raycastClient'
-import {vector} from './optics'
-import type {buildWorld} from './world'
+import * as T from "three";
+import type { Camera, ForensicCase, KinematicProof } from "./types";
+import { interpolateKeyframes } from "./raycastClient";
+import { vector } from "./optics";
+import type { buildWorld } from "./world";
 
-export function direction(c:Camera){
- const pitch=c.pitch*Math.PI/180,yaw=c.yaw*Math.PI/180
- return new T.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
+export function direction(c: Camera) {
+  const pitch = (c.pitch * Math.PI) / 180,
+    yaw = (c.yaw * Math.PI) / 180;
+  return new T.Vector3(
+    Math.sin(yaw) * Math.cos(pitch),
+    Math.sin(pitch),
+    -Math.cos(yaw) * Math.cos(pitch),
+  );
 }
-export function frustum(c:Camera){
- const positions:number[]=[]
- const v=direction(c),a=vector(c.position),right=new T.Vector3().crossVectors(v,new T.Vector3(0,1,0)).normalize(),up=new T.Vector3().crossVectors(right,v)
- const angle=c.fov*Math.PI/360
- for(let i=0;i<=48;i++){
- const theta=i*Math.PI/24
- const p=a.clone().addScaledVector(v,c.range_m*Math.cos(angle)).addScaledVector(right,c.range_m*Math.sin(angle)*Math.cos(theta)).addScaledVector(up,c.range_m*Math.sin(angle)*Math.sin(theta))
- if(i>0)positions.push(...p.toArray())
- if(i%6===0)positions.push(...a.toArray(),...p.toArray())
- if(i<48)positions.push(...p.toArray())
- }
- const g=new T.BufferGeometry()
- g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
- return new T.LineSegments(g,new T.LineBasicMaterial({color:0x6acbff,transparent:true,opacity:.6}))
+export function frustum(c: Camera) {
+  const positions: number[] = [];
+  const v = direction(c),
+    a = vector(c.position),
+    right = new T.Vector3().crossVectors(v, new T.Vector3(0, 1, 0)).normalize(),
+    up = new T.Vector3().crossVectors(right, v);
+  const angle = (c.fov * Math.PI) / 360;
+  for (let i = 0; i <= 48; i++) {
+    const theta = (i * Math.PI) / 24;
+    const p = a
+      .clone()
+      .addScaledVector(v, c.range_m * Math.cos(angle))
+      .addScaledVector(right, c.range_m * Math.sin(angle) * Math.cos(theta))
+      .addScaledVector(up, c.range_m * Math.sin(angle) * Math.sin(theta));
+    if (i > 0) positions.push(...p.toArray());
+    if (i % 6 === 0) positions.push(...a.toArray(), ...p.toArray());
+    if (i < 48) positions.push(...p.toArray());
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  return new T.LineSegments(
+    g,
+    new T.LineBasicMaterial({
+      color: 0x6acbff,
+      transparent: true,
+      opacity: 0.6,
+    }),
+  );
 }
 
 // Test the same open segment and yaw convention as the CPU raycaster at each surface fragment.
-export function viewshed(renderer:T.WebGLRenderer,c:ForensicCase,model:ReturnType<typeof buildWorld>){
- const group=new T.Group()
- const boxes=c.obstacles.filter(o=>o.blocks_sight&&!o.footprint?.length)
- // Cache first-surface range from the eye for dense polygon imports.
- const polygons=new T.Scene()
- const range=new T.WebGLCubeRenderTarget(512,{type:T.HalfFloatType})
- const cube=new T.CubeCamera(.01,1500,range)
- const depth=new T.ShaderMaterial({
- side:T.DoubleSide,
- vertexShader:'varying vec3 q;void main(){vec4 v=modelViewMatrix*vec4(position,1.);q=v.xyz;gl_Position=projectionMatrix*v;}',
- fragmentShader:'varying vec3 q;void main(){gl_FragColor=vec4(length(q),0.,0.,1.);}'
- })
- c.obstacles.forEach((o,i)=>{
- if(!o.blocks_sight||!o.footprint?.length)return
- const mesh=new T.Mesh(model.shells[i].geometry,depth)
- mesh.position.copy(model.shells[i].position);polygons.add(mesh)
- })
- polygons.background=new T.Color(1800,0,0)
- let baked=false
- const centers=boxes.map(o=>new T.Vector4(o.center.x,o.base_y+o.size.height/2,o.center.z,0))
- const sizes=[...boxes,...c.dynamic_occluders].map(o=>new T.Vector3(o.size.width,o.size.height,o.size.depth).multiplyScalar(.5))
- c.dynamic_occluders.forEach(()=>centers.push(new T.Vector4()))
- const origin=new T.Vector3(),axis=new T.Vector3(),limits=new T.Vector2()
- const n=Math.max(1,centers.length)
- if(!centers.length){centers.push(new T.Vector4(1e6,0,0,0));sizes.push(new T.Vector3())}
- const material=new T.ShaderMaterial({
- transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,
- uniforms:{ranges:{value:range.texture},origin:{value:origin},axis:{value:axis},limits:{value:limits},sizes:{value:sizes},centers:{value:centers}},
- vertexShader:'varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
- fragmentShader:`varying vec3 p;
+export function viewshed(
+  renderer: T.WebGLRenderer,
+  c: ForensicCase,
+  model: ReturnType<typeof buildWorld>,
+) {
+  const group = new T.Group();
+  const boxes = c.obstacles.filter(
+    (o) => o.blocks_sight && !o.footprint?.length,
+  );
+  // Cache first-surface range from the eye for dense polygon imports.
+  const polygons = new T.Scene();
+  const range = new T.WebGLCubeRenderTarget(512, { type: T.HalfFloatType });
+  const cube = new T.CubeCamera(0.01, 1500, range);
+  const depth = new T.ShaderMaterial({
+    side: T.DoubleSide,
+    vertexShader:
+      "varying vec3 q;void main(){vec4 v=modelViewMatrix*vec4(position,1.);q=v.xyz;gl_Position=projectionMatrix*v;}",
+    fragmentShader:
+      "varying vec3 q;void main(){gl_FragColor=vec4(length(q),0.,0.,1.);}",
+  });
+  c.obstacles.forEach((o, i) => {
+    if (!o.blocks_sight || !o.footprint?.length) return;
+    const mesh = new T.Mesh(model.shells[i].geometry, depth);
+    mesh.position.copy(model.shells[i].position);
+    polygons.add(mesh);
+  });
+  polygons.background = new T.Color(1800, 0, 0);
+  let baked = false;
+  const centers = boxes.map(
+    (o) =>
+      new T.Vector4(o.center.x, o.base_y + o.size.height / 2, o.center.z, 0),
+  );
+  const sizes = [...boxes, ...c.dynamic_occluders].map((o) =>
+    new T.Vector3(o.size.width, o.size.height, o.size.depth).multiplyScalar(
+      0.5,
+    ),
+  );
+  c.dynamic_occluders.forEach(() => centers.push(new T.Vector4()));
+  const origin = new T.Vector3(),
+    axis = new T.Vector3(),
+    limits = new T.Vector2();
+  const n = Math.max(1, centers.length);
+  if (!centers.length) {
+    centers.push(new T.Vector4(1e6, 0, 0, 0));
+    sizes.push(new T.Vector3());
+  }
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+    uniforms: {
+      ranges: { value: range.texture },
+      origin: { value: origin },
+      axis: { value: axis },
+      limits: { value: limits },
+      sizes: { value: sizes },
+      centers: { value: centers },
+    },
+    vertexShader:
+      "varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}",
+    fragmentShader: `varying vec3 p;
  uniform highp samplerCube ranges;
  uniform vec3 origin,axis,sizes[${n}];
  uniform vec2 limits;
@@ -74,46 +126,83 @@ export function viewshed(renderer:T.WebGLRenderer,c:ForensicCase,model:ReturnTyp
  float t=enter>=.001?enter:leave;
  if(enter<=leave&&t>=.001&&t<=.999){blind=true;break;}
  }
- ${polygons.children.length?'if(textureCube(ranges,ray).r < length(ray)*.998-.06)blind=true;':''}
+ ${polygons.children.length ? "if(textureCube(ranges,ray).r < length(ray)*.998-.06)blind=true;" : ""}
  gl_FragColor=blind?vec4(.98,.16,.28,.38):vec4(.09,.97,.68,.34);
- }`
- })
- material.addEventListener('dispose',()=>{depth.dispose();range.dispose()})
- for(const surface of [model.floor,...model.shells]){
- const mesh=new T.Mesh(surface.geometry.clone(),material)
- mesh.position.copy(surface.position);mesh.rotation.copy(surface.rotation);mesh.renderOrder=1
- group.add(mesh)
- }
- return {group,update(t:number,a:T.Vector3,camera?:Camera|null){
- if(polygons.children.length&&(!baked||!origin.equals(a))){
- cube.position.copy(a);cube.update(renderer,polygons);baked=true
- }
- origin.copy(a);limits.set(-1,1e6)
- if(camera){limits.set(Math.cos(camera.fov*Math.PI/360),camera.range_m);axis.copy(direction(camera))}
- c.dynamic_occluders.forEach((o,i)=>{
- const k=interpolateKeyframes(o.keyframes,t)
- if(k)centers[boxes.length+i].set(k.x,k.y+o.size.height/2,k.z,k.yaw)
- })
- }}
+ }`,
+  });
+  material.addEventListener("dispose", () => {
+    depth.dispose();
+    range.dispose();
+  });
+  for (const surface of [model.floor, ...model.shells]) {
+    const mesh = new T.Mesh(surface.geometry.clone(), material);
+    mesh.position.copy(surface.position);
+    mesh.rotation.copy(surface.rotation);
+    mesh.renderOrder = 1;
+    group.add(mesh);
+  }
+  return {
+    group,
+    update(t: number, a: T.Vector3, camera?: Camera | null) {
+      if (polygons.children.length && (!baked || !origin.equals(a))) {
+        cube.position.copy(a);
+        cube.update(renderer, polygons);
+        baked = true;
+      }
+      origin.copy(a);
+      limits.set(-1, 1e6);
+      if (camera) {
+        limits.set(Math.cos((camera.fov * Math.PI) / 360), camera.range_m);
+        axis.copy(direction(camera));
+      }
+      c.dynamic_occluders.forEach((o, i) => {
+        const k = interpolateKeyframes(o.keyframes, t);
+        if (k)
+          centers[boxes.length + i].set(
+            k.x,
+            k.y + o.size.height / 2,
+            k.z,
+            k.yaw,
+          );
+      });
+    },
+  };
 }
-export function reachability(k:KinematicProof,step:number){
- const g=new T.InstancedBufferGeometry()
- const plane=new T.PlaneGeometry(step*.966,step*.966).rotateX(-Math.PI/2)
- g.index=plane.index;g.setAttribute("position",plane.getAttribute("position"))
- g.setAttribute('cell',new T.InstancedBufferAttribute(new Float32Array(k.reach.flat()),4))
- g.instanceCount=k.reach.length
- const budget=new T.Vector2()
- const mesh=new T.Mesh(g,new T.ShaderMaterial({
- uniforms:{budget:{value:budget}},transparent:true,depthWrite:false,
- vertexShader:`attribute vec4 cell;uniform vec2 budget;varying vec4 tint;
+export function reachability(k: KinematicProof, step: number) {
+  const g = new T.InstancedBufferGeometry();
+  const plane = new T.PlaneGeometry(step * 0.966, step * 0.966).rotateX(
+    -Math.PI / 2,
+  );
+  g.index = plane.index;
+  g.setAttribute("position", plane.getAttribute("position"));
+  g.setAttribute(
+    "cell",
+    new T.InstancedBufferAttribute(new Float32Array(k.reach.flat()), 4),
+  );
+  g.instanceCount = k.reach.length;
+  const budget = new T.Vector2();
+  const mesh = new T.Mesh(
+    g,
+    new T.ShaderMaterial({
+      uniforms: { budget: { value: budget } },
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `attribute vec4 cell;uniform vec2 budget;varying vec4 tint;
  void main(){vec2 delta=budget-cell.zw;
  tint=delta.x>=0.?vec4(.09,.8,1.,.62):vec4(1.,.33,.55,.65);
  if(max(delta.x,delta.y)<0.)tint.a=0.;
  gl_Position=projectionMatrix*modelViewMatrix*vec4(position+vec3(cell.x,.09,cell.y),1.);}`,
- fragmentShader:'varying vec4 tint;void main(){gl_FragColor=tint;}'
- }))
- mesh.frustumCulled=false
- return {mesh,update(t:number){
- budget.set(t<k.t1_interval[0]?-1e6:(t-k.t1_interval[0])*k.max_speed_mps,t>k.t2_interval[1]?-1e6:(k.t2_interval[1]-t)*k.max_speed_mps)
- }}
+      fragmentShader: "varying vec4 tint;void main(){gl_FragColor=tint;}",
+    }),
+  );
+  mesh.frustumCulled = false;
+  return {
+    mesh,
+    update(t: number) {
+      budget.set(
+        t < k.t1_interval[0] ? -1e6 : (t - k.t1_interval[0]) * k.max_speed_mps,
+        t > k.t2_interval[1] ? -1e6 : (k.t2_interval[1] - t) * k.max_speed_mps,
+      );
+    },
+  };
 }

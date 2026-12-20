@@ -16,7 +16,7 @@ export interface BoxSize {
 }
 
 export interface Obstacle {
-  footprint?:Vec2[]
+  footprint?: Vec2[];
   id: string;
   name: string;
   kind: "building" | "wall" | "partition" | "hedge" | "pillar";
@@ -67,14 +67,20 @@ export interface Actor {
   keyframes: MotionKeyframe[];
 }
 
-export interface Camera {position:Vec3;yaw:number;pitch:number;fov:number;range_m:number}
+export interface Camera {
+  position: Vec3;
+  yaw: number;
+  pitch: number;
+  fov: number;
+  range_m: number;
+}
 export interface Claim {
-  camera?:Camera|null
-  check?:"sight"|"plate"|"face"|"sound"
-  night?:boolean
-  source_db?:number
-  ambient_db?:number
-  loss_per_wall_db?:number
+  camera?: Camera | null;
+  check?: "sight" | "plate" | "face" | "sound";
+  night?: boolean;
+  source_db?: number;
+  ambient_db?: number;
+  loss_per_wall_db?: number;
   id: string;
   source_id: string;
   source_name: string;
@@ -117,8 +123,8 @@ export interface SceneBounds {
 }
 
 export interface ForensicCase {
-  roads:Vec2[][]
-  attribution:string
+  roads: Vec2[][];
+  attribution: string;
   id: string;
   title: string;
   subtitle: string;
@@ -148,10 +154,10 @@ export interface BlockedInterval {
 }
 
 export interface RayHitProof {
-  in_frame:boolean
-  plausible:boolean
-  measurement:string
-  nearest_clear:number|null
+  in_frame: boolean;
+  plausible: boolean;
+  measurement: string;
+  nearest_clear: number | null;
   claim_id: string;
   source_name: string;
   observer_landmark_name: string;
@@ -176,7 +182,7 @@ export interface RayHitProof {
 }
 
 export interface KinematicProof {
-  reach:number[][]
+  reach: number[][];
   contradiction_id: string;
   actor_id: string;
   actor_name: string;
@@ -275,7 +281,9 @@ export interface BenchmarkCaseResult {
 }
 
 export interface BenchmarkSuiteReport {
- control_count:number;extraction_passed:number;extraction_total:number
+  control_count: number;
+  extraction_passed: number;
+  extraction_total: number;
   total_cases: number;
   passed_cases: number;
   accuracy_pct: number;

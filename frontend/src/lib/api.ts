@@ -7,7 +7,8 @@ import type {
 } from "./types";
 
 const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8010";
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
+  "http://127.0.0.1:8010";
 
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -35,7 +36,7 @@ export async function fetchCases(): Promise<ForensicCase[]> {
 
 export async function analyzeCaseApi(
   fcase: ForensicCase,
-  options: { tFocusSec?: number; signal?: AbortSignal } = {}
+  options: { tFocusSec?: number; signal?: AbortSignal } = {},
 ): Promise<AnalysisReport> {
   return apiJson<AnalysisReport>("/api/analyze", {
     method: "POST",
@@ -84,7 +85,11 @@ export function formatCaseTime(epochLabel: string, offsetSec: number): string {
   const mm = Math.floor((total % 3600) / 60);
   const ss = total % 60;
   return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:${String(
-    ss
+    ss,
   ).padStart(2, "0")}`;
 }
-export const importScene=(query:string, floorplan=false,image?:string)=>apiJson<ForensicCase>("/api/scene",{method:"POST",body:JSON.stringify({query,floorplan,image})})
+export const importScene = (query: string, floorplan = false, image?: string) =>
+  apiJson<ForensicCase>("/api/scene", {
+    method: "POST",
+    body: JSON.stringify({ query, floorplan, image }),
+  });
