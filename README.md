@@ -1,78 +1,69 @@
-# ChronoTrace — 3D Spatial-Temporal Incident Reconstruction & Formal Contradiction Solver
+# ChronoTrace
 
-> **Built for SLAY HACKS 2026** · *Neuro-Symbolic Formal AI + Shared-Geometry 3D Optical Raycasting + Verifiable Witness Provenance*
+ChronoTrace reconstructs a timeline from statements and records. Three.js replays the geometry, a segment raycaster tests observations, and Z3 checks whether the time windows permit the claimed travel. Findings depend on the model and require human review.
 
-ChronoTrace transforms messy, conflicting witness statements, timestamps, and a 3D urban street block or indoor architectural floorplan into an **interactive 3D replayable timeline**—and uses **formal logic (Z3 SMT/MaxSAT)** plus **exact 3D static & dynamic line-of-sight raycasting** to mathematically prove impossible alibis, speed violations, and obstructed sightlines with **exact verbatim quote provenance**.
+## Local setup
 
----
+Use Python 3.12 and a Node.js version supported by Next.js 16. From the repository root in PowerShell, start the API in one terminal.
 
-## Why ChronoTrace?
-
-Reconciling witness accounts requires reasoning about space, time and line of sight together. Language models on their own are unreliable at spatial reasoning and can flag false contradictions when witnesses give approximate times (*"around 8:15 PM"*).
-
-**ChronoTrace separates perception from proof:**
-1. **Neuro-Symbolic Interval Extraction (`gpt-6-luna` → `deepseek-flash` → Deterministic Fallback)**: Grounds free-text witness prose (or uploaded photos of handwritten notes via `gpt-6-luna` Vision) into **uncertainty-bounded** spatio-temporal claims bound strictly to the active Scene Landmark Registry, with deterministic verbatim character-span verification and explicit **Ambiguity Cards**.
-2. **Shared-Geometry 3D Optical Raycasting (Static + Dynamic Occlusion)**: Casts exact 3D slab AABB & rotated OBB rays from the witness's eye height (`1.65m` sidewalk / `5.65m` 2nd-floor balcony) across solid buildings, indoor partitions, low hedges, and **moving 3D vehicles** (e.g., a 3.6m delivery box truck rolling across Harbor Street at `20:14:15`). Switch directly into **First-Person Witness Eye POV** with an **X-Ray Wireframe toggle** to inspect the exact crimson laser hit-point on the occluding wall.
-3. **3-Pass Z3 Formal Verification + Navigable Obstacle-Avoiding Kinematics**:
-   - **Pass 1 — Z3 SMT Unsat Core (`assert_and_track`)**: Routes around solid buildings/walls via 8-connected A* + string-pull smoothing (never straight-line Euclidean shortcuts through concrete walls) to extract the exact Minimal Unsatisfiable Core.
-   - **Pass 2 — Z3 Optimize Parametric Sensitivity Margin**: Solves for the exact minimum clock drift (`+Δt` seconds) or impossible physical speed (`m/s`) required to reconcile a contradiction.
-   - **Pass 3 — Z3 Weighted MaxSAT Witness Credibility Graph**: Computes the exact **Minimal Correction Set (MCS)**—the smallest subset of claims whose removal restores 100% global physical & temporal consistency.
-
----
-
-## Verification Benchmark Results (25 Automated Test Cases)
-
-ChronoTrace ships with a live, reproducible **25-case verification benchmark** (`/api/benchmark` & interactive UI modal) covering:
-- **8 Consistent Control Cases** (fuzzy time windows, low 1.05m hedges cleared by 1.65m eye height, elevated balconies clearing 3.6m trucks, before/after moving-truck clearance)
-- **6 Static 3D Optical Occlusion Cases**
-- **4 Dynamic Moving-Occluder Temporal Cases**
-- **5 Navigable-Path Kinematic Z3 UNSAT Cases** (including Euclidean-feasible / Corridor-UNSAT traps)
-- **2 Weighted MaxSAT Minimal Correction Set Recovery Cases**
-
-| Metric | Result |
-| :--- | :---: |
-| **Overall Benchmark Accuracy** | **25 / 25 (100.0%)** |
-| **Consistent Control False-Positive Rate** | **0.0%** *(0 / 8)* |
-| **Contradiction Recall** | **100.0%** *(17 / 17)* |
-| **Total 25-Case Z3 + Raycast Runtime** | **< 200 ms** |
-
----
-
-## Tech Stack
-
-- **Backend**: Python 3.12 · FastAPI · `z3-solver` (SMT Unsat Core + Optimize Sensitivity + Weighted MaxSAT) · Custom 3D AABB/OBB Raycaster & 8-Connected A* Navigable Router · OpenAI SDK (`gpt-6-luna` primary with strict JSON schema & Vision, `deepseek-flash` fallback, zero-API-key deterministic catalog parser fallback).
-- **Frontend**: Next.js (App Router, TypeScript, Tailwind CSS) · Three.js 3D Interactive Forensic Studio (First-Person Witness Eye POV, X-Ray Wireframe Mode, Live Dynamic Truck/Laser Scrubbing, Draggable Witness Pin Repositioning, Uncertainty Interval Sliders, Exportable Forensic Proof Dossiers).
-
----
-
-## Quick Start (Local Development)
-
-### 1. Backend (FastAPI + Z3)
-```bash
-cd backend
+```powershell
+Set-Location backend
 python -m venv .venv
-# Windows:
-.\.venv\Scripts\activate
-pip install -r requirements.txt
-copy .env.example .env   # Optional: add OPENAI_API_KEY and/or DEEPSEEK_API_KEY
-uvicorn app.main:app --reload --port 8000
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\uvicorn app.main:app --port 8010
 ```
 
-Run the 25-case test suite:
-```bash
-python -m pytest -v
+In another terminal, install and build the studio.
+
+```powershell
+Set-Location frontend
+npm ci
+npm run build
+npm start
 ```
 
-### 2. Frontend (Next.js + Three.js)
-```bash
-cd frontend
-npm install
-npm run dev
+Open [the studio](http://localhost:3000). For development use `npm run dev`. Install dependencies and build once with internet access. The build bundles the fonts. Local playback, solving, text parsing, preset maps, the sample plan, Director and exhibit export run without external services.
+
+## Review a case
+
+- Select **Director** on the original Harbor Street case for the 35-second tour. Use **Moments** to replay the truck approach. Drag the scene to orbit, scroll to zoom, and right-drag to pan.
+- Switch witnesses with the arrows above the monitor. Select the image to enter POV. The HUD shows world eye elevation and distance to the first hit or claimed target. Rays point at claimed locations. Moving actor tracks are separate replay data. Findings refer to the claim time, while the monitor follows the playhead.
+- Use **Viewshed** to compare visible and blind surfaces. In **Findings**, expand a travel contradiction and choose **Inspect route**. Scrub between the two claims to compare forward and backward reach. Simulations apply to the current case until you end the simulation. Other contradictions can remain.
+- Move a window by its body or drag its right edge to change uncertainty. The arrow keys change a focused handle in one-second steps. **Evidence** also exposes sliders, claim toggles, optical and sound tests, camera parameters and witness pin placement.
+- **Scene** opens the map and floorplan imports and placement tools. Imported positions are examples. Place a target, then place witnesses or cameras. New walls and parked vehicles use fixed dimensions. Edits are in memory. Switching cases resets edits.
+- **Export** opens a printable exhibit. Allow the local popup, then print, save as PDF or download the case and report as JSON.
+
+## Inputs and assumptions
+
+Text parsing defaults to the local catalog. Use **Evidence → Add evidence** for text and logs. CSV accepts simple unquoted rows. JSON takes an array of the same fields. Use case-relative seconds and either a landmark ID or local x and z coordinates in metres.
+
+```csv
+source_type,actor_id,t,landmark_id,x,z
+gps,ACT_MARCUS,0,,-24,-12
+keycard,ACT_MARCUS,25,LM_GARAGE_GATE,,
 ```
-Open `http://localhost:3000`.
 
----
+Dictation needs browser speech support and may use an online recognition service. For handwritten notes or a custom plan, configure `OPENAI_API_KEY` in `backend/.env` and select OpenAI for note photos. Fast text mode uses `DEEPSEEK_API_KEY`. Online features transmit the supplied evidence or location to the chosen service. When offline, use typed text and the bundled plan. Review image interpretations and calibrate scale before relying on them.
 
-## Responsible AI Notice
+Preset geometry is derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL](https://opendatacommons.org/licenses/odbl/). The four local JSON extracts contain projected building ways and selected highways. Custom searches use Nominatim for addresses and Overpass with a map API fallback for features. Heights use the tagged height, 3.2 m per level, or a 12 m default. Single closed ways omit complex relations and courtyard holes. Roads, furnishings and lighting are illustrative. Only registered obstacles and dynamic occluders block rays.
 
-ChronoTrace is an investigative spatial-temporal auditing assistant designed to verify physical and geometric consistency across multi-source evidence. All formal proofs depend strictly on modeled scene geometry and explicitly editable uncertainty bounds, and surface inconsistencies for human investigator review—never automated legal determinations of guilt.
+CCTV uses a circular viewing cone. Yaw is clockwise from north, pitch positive upward. Detail checks use assumed minimum angles of 5 arcminutes for plate characters and 20 for faces, doubled at night. Sound uses 343 m/s, free-field inverse-square intensity and configurable loss per intersected static barrier. These are adjustable screening assumptions. The optical window uses samples spaced at most one second apart. A dynamic hit at the nominal time is flagged when at least 40% of samples are blocked.
+
+The travel model uses a planar eight-neighbour grid, A* smoothing and landmark radii. Reach overlays use unsmoothed grid distances and can differ near corners. Elevation affects line of sight. Stair and lift travel between floors is outside this model. Static map viewsheds sample a depth cube, while individual rays intersect prism sides and caps directly. MaxSAT retention is the fraction of a source's claims kept by a weighted solution, not a probability of truth.
+
+## Verification
+
+Run `.venv\Scripts\python -m pytest -v` in `backend`. In `frontend` run `npx tsc --noEmit`, `npx eslint src` and `npm run build`. The benchmark dialog and `GET /api/benchmark` report the local fixture results.
+
+| Check | Fixture result |
+| --- | --- |
+| Geometry and solver scenarios | 50 / 50 |
+| False positives on controls | 0 / 19 |
+| Contradictions detected | 31 / 31 |
+| Offline extraction matches | 5 / 5 |
+
+The five text fixtures check actor, observer, target, time, uncertainty and quote verification. These small fixtures measure regression behaviour only.
+
+## Deployment
+
+Use the root `render.yaml` blueprint for the API. Set `ALLOWED_ORIGINS` to the comma-separated HTTPS frontend origins without trailing slashes. Set the Vercel project root to `frontend` and `NEXT_PUBLIC_API_URL` to the API origin before building. Keep provider keys on the server. The example service has no user authentication. Restrict public access before enabling paid providers or processing sensitive material.
