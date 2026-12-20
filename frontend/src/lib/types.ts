@@ -16,6 +16,7 @@ export interface BoxSize {
 }
 
 export interface Obstacle {
+  footprint?:Vec2[]
   id: string;
   name: string;
   kind: "building" | "wall" | "partition" | "hedge" | "pillar";
@@ -116,6 +117,8 @@ export interface SceneBounds {
 }
 
 export interface ForensicCase {
+  roads:Vec2[][]
+  attribution:string
   id: string;
   title: string;
   subtitle: string;

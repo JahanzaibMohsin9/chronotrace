@@ -126,6 +126,31 @@ function rayOBBIntersect(
   };
 }
 
+function prism(origin:Vec3,target:Vec3,obs:Obstacle){
+ const points=obs.footprint!
+ const dx=target.x-origin.x,dy=target.y-origin.y,dz=target.z-origin.z
+ let best=1
+ const bottom=obs.base_y,top=bottom+obs.size.height
+ for(const y of [bottom,top]){
+ if(Math.abs(dy)<1e-9)break
+ const t=(y-origin.y)/dy,x=origin.x+t*dx,z=origin.z+t*dz
+ if(t<.001||t>.999)continue
+ let inside=false
+ points.forEach((a,i)=>{
+ const b=points[(i+1)%points.length]
+ if((a.z>z)!==(b.z>z)&&x<a.x+(b.x-a.x)*(z-a.z)/(b.z-a.z))inside=!inside
+ })
+ if(inside)best=Math.min(best,t)
+ }
+ points.forEach((a,i)=>{
+ const b=points[(i+1)%points.length],ex=b.x-a.x,ez=b.z-a.z,det=dx*ez-dz*ex
+ if(Math.abs(det)<1e-9)return
+ const x=a.x-origin.x,z=a.z-origin.z,t=(x*ez-z*ex)/det,u=(x*dz-z*dx)/det
+ if(t>=.001&&t<=.999&&u>=0&&u<=1&&origin.y+t*dy>=bottom&&origin.y+t*dy<=top)best=Math.min(best,t)
+ })
+ return best===1?null:{dist:best*Math.hypot(dx,dy,dz),point:{x:origin.x+best*dx,y:origin.y+best*dy,z:origin.z+best*dz}}
+}
+
 export interface LiveRayResult {
   status: "CLEAR" | "BLOCKED_STATIC" | "BLOCKED_DYNAMIC";
   hitPoint: Vec3 | null;
@@ -151,7 +176,7 @@ export function castSightlineLiveClient(
     if (!obs.blocks_sight) continue;
     const hw = obs.size.width / 2;
     const hd = obs.size.depth / 2;
-    const hit = rayAABBIntersect(
+    const hit = obs.footprint?.length ? prism(origin,target,obs) : rayAABBIntersect(
       origin,
       target,
       { x: obs.center.x - hw, y: obs.base_y, z: obs.center.z - hd },

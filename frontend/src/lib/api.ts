@@ -87,3 +87,4 @@ export function formatCaseTime(epochLabel: string, offsetSec: number): string {
     ss
   ).padStart(2, "0")}`;
 }
+export const importScene=(query:string, floorplan=false,image?:string)=>apiJson<ForensicCase>("/api/scene",{method:"POST",body:JSON.stringify({query,floorplan,image})})

@@ -25,9 +25,25 @@ export function frustum(c:Camera){
 }
 
 // Test the same open segment and yaw convention as the CPU raycaster at each surface fragment.
-export function viewshed(c:ForensicCase,model:ReturnType<typeof buildWorld>){
+export function viewshed(renderer:T.WebGLRenderer,c:ForensicCase,model:ReturnType<typeof buildWorld>){
  const group=new T.Group()
- const boxes=c.obstacles.filter(o=>o.blocks_sight)
+ const boxes=c.obstacles.filter(o=>o.blocks_sight&&!o.footprint?.length)
+ // Cache first-surface range from the eye for dense polygon imports.
+ const polygons=new T.Scene()
+ const range=new T.WebGLCubeRenderTarget(512,{type:T.HalfFloatType})
+ const cube=new T.CubeCamera(.01,1500,range)
+ const depth=new T.ShaderMaterial({
+ side:T.DoubleSide,
+ vertexShader:'varying vec3 q;void main(){vec4 v=modelViewMatrix*vec4(position,1.);q=v.xyz;gl_Position=projectionMatrix*v;}',
+ fragmentShader:'varying vec3 q;void main(){gl_FragColor=vec4(length(q),0.,0.,1.);}'
+ })
+ c.obstacles.forEach((o,i)=>{
+ if(!o.blocks_sight||!o.footprint?.length)return
+ const mesh=new T.Mesh(model.shells[i].geometry,depth)
+ mesh.position.copy(model.shells[i].position);polygons.add(mesh)
+ })
+ polygons.background=new T.Color(1800,0,0)
+ let baked=false
  const centers=boxes.map(o=>new T.Vector4(o.center.x,o.base_y+o.size.height/2,o.center.z,0))
  const sizes=[...boxes,...c.dynamic_occluders].map(o=>new T.Vector3(o.size.width,o.size.height,o.size.depth).multiplyScalar(.5))
  c.dynamic_occluders.forEach(()=>centers.push(new T.Vector4()))
@@ -36,9 +52,10 @@ export function viewshed(c:ForensicCase,model:ReturnType<typeof buildWorld>){
  if(!centers.length){centers.push(new T.Vector4(1e6,0,0,0));sizes.push(new T.Vector3())}
  const material=new T.ShaderMaterial({
  transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,
- uniforms:{origin:{value:origin},axis:{value:axis},limits:{value:limits},sizes:{value:sizes},centers:{value:centers}},
+ uniforms:{ranges:{value:range.texture},origin:{value:origin},axis:{value:axis},limits:{value:limits},sizes:{value:sizes},centers:{value:centers}},
  vertexShader:'varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
  fragmentShader:`varying vec3 p;
+ uniform highp samplerCube ranges;
  uniform vec3 origin,axis,sizes[${n}];
  uniform vec2 limits;
  uniform vec4 centers[${n}];
@@ -57,15 +74,20 @@ export function viewshed(c:ForensicCase,model:ReturnType<typeof buildWorld>){
  float t=enter>=.001?enter:leave;
  if(enter<=leave&&t>=.001&&t<=.999){blind=true;break;}
  }
+ ${polygons.children.length?'if(textureCube(ranges,ray).r < length(ray)*.998-.06)blind=true;':''}
  gl_FragColor=blind?vec4(.98,.16,.28,.38):vec4(.09,.97,.68,.34);
  }`
  })
+ material.addEventListener('dispose',()=>{depth.dispose();range.dispose()})
  for(const surface of [model.floor,...model.shells]){
  const mesh=new T.Mesh(surface.geometry.clone(),material)
  mesh.position.copy(surface.position);mesh.rotation.copy(surface.rotation);mesh.renderOrder=1
  group.add(mesh)
  }
  return {group,update(t:number,a:T.Vector3,camera?:Camera|null){
+ if(polygons.children.length&&(!baked||!origin.equals(a))){
+ cube.position.copy(a);cube.update(renderer,polygons);baked=true
+ }
  origin.copy(a);limits.set(-1,1e6)
  if(camera){limits.set(Math.cos(camera.fov*Math.PI/360),camera.range_m);axis.copy(direction(camera))}
  c.dynamic_occluders.forEach((o,i)=>{

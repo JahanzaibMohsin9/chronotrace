@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {Clapperboard,Undo2} from 'lucide-react'
+import SceneBuilder,{place,type Placement} from '@/components/SceneBuilder'
+import {Blocks,Clapperboard,Undo2} from 'lucide-react'
 import HeaderBar from "@/components/HeaderBar";
 import SceneViewport3D from "@/components/SceneViewport3D";
 import TimelineScrubber from "@/components/TimelineScrubber";
@@ -28,6 +29,9 @@ export default function ChronoTraceStudioPage() {
   const [cases, setCases] = useState<ForensicCase[]>([]);
   const [activeCase, setActiveCase] = useState<ForensicCase | null>(null);
   const [report, setReport] = useState<AnalysisReport | null>(null);
+  const [builder,setBuilder]=useState(false)
+  const [placement,setPlacement]=useState<Placement|null>(null)
+  const [history,setHistory]=useState<ForensicCase[]>([])
   const [original,setOriginal]=useState<ForensicCase|null>(null)
   const [tour,setTour]=useState<number|null>(null)
   const directing=tour!==null
@@ -48,6 +52,7 @@ export default function ChronoTraceStudioPage() {
   const [showRight,setRight]=useState<boolean|null>(null)
   const right=showRight??true
   function toggle(side:boolean){
+    setBuilder(false);setPlacement(null)
     if(side){setLeft(!left);if(!left)setRight(false)}
     else{setRight(showRight===null?matchMedia('(max-width: 960px)').matches:!right);setLeft(false)}
   }
@@ -187,7 +192,7 @@ export default function ChronoTraceStudioPage() {
     if (!found) return;
     // Clone clean copy so edits don't mutate preset bank
     const fresh: ForensicCase = JSON.parse(JSON.stringify(found));
-    setOriginal(null);setTour(null);setActiveCase(fresh);setReport(null);
+    setBuilder(false);setHistory([]);setPlacement(null);setOriginal(null);setTour(null);setActiveCase(fresh);setReport(null);
     setPovClaimId(null);
     setXRayMode(false);
     setHighlightedKinematic(null);
@@ -209,7 +214,7 @@ export default function ChronoTraceStudioPage() {
     };
     setActiveCase(updated);
     // Slider drags fire many updates: wait for a pause before re-solving.
-    scheduleAnalysis(updated, "uncertainty_sec" in patch || "t_center_sec" in patch ? 200 : 0);
+    scheduleAnalysis(updated, "enabled" in patch ? 0 : 200);
   };
 
   function simulate(ids:string[],speed=0,drift=0,time?:number){
@@ -239,8 +244,15 @@ export default function ChronoTraceStudioPage() {
   };
 
   const handleRepositionWitnessPin = (claimId: string, pos: Vec3) => {
+    if(placement&&activeCase){
+      const next=place(activeCase,placement,pos,currentTimeSec)
+      setHistory(h=>[...h,activeCase]);setActiveCase(next);scheduleAnalysis(next,200)
+      setPlacement(null)
+      return
+    }
     setPinMoveClaimId(null);
-    handleUpdateClaim(claimId, { observer_pos_override: pos });
+    const camera=activeCase?.claims.find(q=>q.id===claimId)?.camera
+    handleUpdateClaim(claimId,camera?{camera:{...camera,position:{...pos,y:camera.position.y}}}: { observer_pos_override: pos });
   };
 
   const handleEnterPov = (proof: RayHitProof) => {
@@ -317,7 +329,12 @@ export default function ChronoTraceStudioPage() {
       )}
 
       <main className="workspace">
+        {builder&&<SceneBuilder close={()=>setBuilder(false)} begin={kind=>{setBuilder(false);setPlacement(kind);setPovClaimId(null);setIsPlaying(false)}} load={c=>{
+          setCases(all=>[...all.filter(a=>a.id!==c.id),c]);setActiveCase(c);setReport(null);setPovClaimId(null);setHighlightedKinematic(null);setXRayMode(false);setOriginal(null);setBuilder(false);setHistory([]);setCurrentTimeSec(c.initial_time);scheduleAnalysis(c)
+        }} undo={history.length?()=>{const c=history[history.length-1];setHistory(history.slice(0,-1));setActiveCase(c);scheduleAnalysis(c)}:undefined}/>}
+        {activeCase.attribution&&<a className="attribution" href="https://www.openstreetmap.org/copyright" target="_blank">{activeCase.attribution}</a>}
         <div className="actions">
+        {!directing&&<button className="glass studio-btn" title="Scene builder" onClick={()=>{setLeft(false);setRight(false);setBuilder(true);setPlacement(null);setPinMoveClaimId(null);setIsPlaying(false)}}><Blocks/>Scene</button>}
         {(directing||(activeCase.id==='harbor-street-hit-and-run'&&david&&priya&&travel))&&<button className="glass studio-btn" title="Director mode" onClick={()=>{
           setTour(directing?null:0);setIsPlaying(false);setLeft(false);setRight(false);setPovClaimId(null);setHighlightedKinematic(null)
         }}><Clapperboard/>{tour===null?"Director":tour<7?"01  ·  Harbor Street":tour<14?"02  ·  David’s sightline":tour<26?"03  ·  Truck crossing":"04  ·  Marcus’s route"}{directing&&'  ×'}</button>}
@@ -332,11 +349,11 @@ export default function ChronoTraceStudioPage() {
               xRayMode={tour===null?xRayMode:tour>=7&&tour<14}
               onToggleXRay={() => setXRayMode((v) => !v)}
               highlightedKinematic={tour!==null&&tour>=26?travel??null:highlightedKinematic}
-              pinMoveClaimId={pinMoveClaimId}
+              pinMoveClaimId={placement??pinMoveClaimId}
               onRepositionWitnessPin={handleRepositionWitnessPin}
-              onCancelPinMove={() => setPinMoveClaimId(null)}
+              onCancelPinMove={() => {setPinMoveClaimId(null);setPlacement(null)}}
             />
-        {left&&<aside className="left glass"><WitnessDrawer
+        {left&&<aside className="left glass"><WitnessDrawer key={activeCase.id} analyzing={analyzing} onLog={c=>{setActiveCase(c);scheduleAnalysis(c)}}
             caseData={activeCase}
             report={report}
             onUpdateClaim={handleUpdateClaim}

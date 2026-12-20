@@ -22,6 +22,7 @@ class BoxSize(BaseModel):
 
 
 class Obstacle(BaseModel):
+    footprint: list[Vec2] = Field(default_factory=list)
     id: str
     name: str
     kind: Literal["building", "wall", "partition", "hedge", "pillar"] = "building"
@@ -129,6 +130,8 @@ class SceneBounds(BaseModel):
 
 
 class ForensicCase(BaseModel):
+    roads: list[list[Vec2]] = Field(default_factory=list)
+    attribution: str = ""
     id: str
     title: str
     subtitle: str

@@ -38,3 +38,19 @@ def test_sensor_cone_and_physical_assumptions():
     claim.ambient_db = 85
     assert not analyze_case(case).optical_proofs[0].plausible
 
+
+def test_prism_has_open_corners_and_a_roof():
+    from app.geometry import ray_prism
+    from app.models import Vec2
+    from app.scenes import PRESETS, preset, floorplan
+    for key in PRESETS:
+        scene = preset(key)
+        assert scene.obstacles and scene.roads
+        assert analyze_case(scene).optical_proofs
+    block = scene.obstacles[0]
+    block.footprint = [Vec2(x=0,z=0), Vec2(x=6,z=0), Vec2(x=0,z=6)]
+    assert ray_prism(Vec3(x=4,y=1,z=4), Vec3(x=7,y=1,z=4), block) is None
+    assert ray_prism(Vec3(x=-2,y=1,z=1), Vec3(x=5,y=1,z=1), block)[0] == 2
+    assert ray_prism(Vec3(x=1,y=500,z=1), Vec3(x=1,y=0,z=1), block)
+    assert len(floorplan().obstacles) == 8
+

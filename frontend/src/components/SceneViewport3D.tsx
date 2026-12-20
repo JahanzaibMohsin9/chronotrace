@@ -111,7 +111,7 @@ function makeEngine(host:HTMLDivElement,tags:HTMLDivElement,pip:HTMLButtonElemen
  const pov=rays.find(r=>r.p.claim_id===povClaimId)
  const feed=pov??rays.find(r=>r.p.claim_id===focus)
  const sensor=data.claims.find(q=>q.id===feed?.p.claim_id)?.camera
- if(state.shed&&feed&&!field){field=viewshed(data,model);scene.add(field.group)}
+ if(state.shed&&feed&&!field){field=viewshed(renderer,data,model);scene.add(field.group)}
  if(field){field.group.visible=!!feed&&state.shed;if(feed&&state.shed)field.update(t,feed.a,sensor)}
  reach?.update(t)
  const view=(pov?.p.claim_id??(top?'top':'orbit'))+(state.tour===null?'':'tour')
@@ -122,9 +122,9 @@ function makeEngine(host:HTMLDivElement,tags:HTMLDivElement,pip:HTMLButtonElemen
  if(pov){to.copy(pov.a);aim.copy(pov.b);if(sensor)aim.copy(to).add(direction(sensor))}
  else{
  aim.set((b.max_x+b.min_x)/2,1,(b.max_z+b.min_z)/2)
- const fit=Math.max((b.max_x-b.min_x)/cam.aspect,b.max_z-b.min_z)
+ const fit=Math.max((b.max_x-b.min_x)/cam.aspect,b.max_z-b.min_z,...data.obstacles.map(o=>o.size.height*1.6))
  const dir=top?new T.Vector3(0,1,.0001):new T.Vector3(-.46,1.19,1)
- to.copy(aim).addScaledVector(dir.normalize(),fit/(2*Math.tan(cam.fov*Math.PI/360))*(top?1.03:.99))
+ to.copy(aim).addScaledVector(dir.normalize(),fit/(2*Math.tan(cam.fov*Math.PI/360))*(top?1.03:data.attribution?1.25:1.04))
  controls.maxDistance=fit*2.7
  }
  }
@@ -222,6 +222,6 @@ export default function SceneViewport3D(props:Props){
  <button title="Labels"  aria-pressed={labelsOn} onClick={()=>setLabels(!labelsOn)}><Tags/></button>
  <button title="Lower resolution" aria-pressed={eco} onClick={()=>setEco(!eco)}><Gauge/></button>
  </div>
- {props.pinMoveClaimId&&<button className="notice glass" onClick={props.onCancelPinMove}>Select ground to move pin · Cancel</button>}
+ {props.pinMoveClaimId&&<button className="notice glass" onClick={props.onCancelPinMove}>Select ground · {props.pinMoveClaimId} · Cancel</button>}
  </div>
 }

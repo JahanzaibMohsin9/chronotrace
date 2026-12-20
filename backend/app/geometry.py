@@ -154,6 +154,44 @@ def obstacle_aabb(obs: Obstacle) -> tuple[Vec3, Vec3]:
     )
 
 
+def inside_polygon(x, z, points, pad=0):
+    inside = False
+    for a, b in zip(points, points[1:] + points[:1]):
+        dx, dz = b.x-a.x, b.z-a.z
+        if pad:
+            u = max(0, min(1, ((x-a.x)*dx+(z-a.z)*dz)/max(1e-12, dx*dx+dz*dz)))
+            if math.hypot(x-a.x-u*dx, z-a.z-u*dz) <= pad:
+                return True
+        if (a.z > z) != (b.z > z) and x < a.x + dx*(z-a.z)/dz:
+            inside = not inside
+    return inside
+
+
+def ray_prism(origin: Vec3, target: Vec3, obs: Obstacle):
+    dx, dy, dz = target.x-origin.x, target.y-origin.y, target.z-origin.z
+    points = obs.footprint
+    bottom, top = obs.base_y, obs.base_y+obs.size.height
+    best = 1.
+    for a, b in zip(points, points[1:] + points[:1]):
+        ex, ez = b.x-a.x, b.z-a.z
+        det = dx*ez-dz*ex
+        if abs(det) < 1e-9:
+            continue
+        x, z = a.x-origin.x, a.z-origin.z
+        t, u = (x*ez-z*ex)/det, (x*dz-z*dx)/det
+        if .001 <= t <= .999 and 0 <= u <= 1 and bottom <= origin.y+t*dy <= top:
+            best = min(best, t)
+    if abs(dy) > 1e-9:
+        for y in (bottom, top):
+            t = (y-origin.y)/dy
+            if .001 <= t <= .999 and inside_polygon(origin.x+t*dx, origin.z+t*dz, points):
+                best = min(t, best)
+    if best < 1:
+        return round(best*math.hypot(dx, dy, dz), 3), Vec3(
+            x=origin.x+best*dx, y=origin.y+best*dy, z=origin.z+best*dz)
+    return None
+
+
 def cast_sightline_at_t(
     origin: Vec3,
     target: Vec3,
@@ -174,7 +212,7 @@ def cast_sightline_at_t(
         if not obs.blocks_sight:
             continue
         bmin, bmax = obstacle_aabb(obs)
-        res = ray_aabb_intersect(origin, target, bmin, bmax)
+        res = ray_prism(origin, target, obs) if obs.footprint else ray_aabb_intersect(origin, target, bmin, bmax)
         if res is not None:
             dist_m, hit_pt = res
             if closest_hit is None or dist_m < closest_hit["hit_distance_m"]:
@@ -192,7 +230,7 @@ def cast_sightline_at_t(
             # Check if the 2D XZ projection crosses the obstacle so we can compute exact vertical clearance!
             flat_o = Vec3(x=origin.x, y=bmin.y + 0.05, z=origin.z)
             flat_t = Vec3(x=target.x, y=bmin.y + 0.05, z=target.z)
-            flat_res = ray_aabb_intersect(flat_o, flat_t, bmin, bmax)
+            flat_res = ray_prism(flat_o, flat_t, obs) if obs.footprint else ray_aabb_intersect(flat_o, flat_t, bmin, bmax)
             if flat_res is not None:
                 flat_dist, _ = flat_res
                 total_xz = math.hypot(target.x - origin.x, target.z - origin.z)
@@ -466,7 +504,8 @@ def _point_inside_blocking_obstacle(x: float, z: float, obstacles: list[Obstacle
         hw = obs.size.width / 2.0 + pad
         hd = obs.size.depth / 2.0 + pad
         if (obs.center.x - hw) <= x <= (obs.center.x + hw) and (obs.center.z - hd) <= z <= (obs.center.z + hd):
-            return True
+            if not obs.footprint or inside_polygon(x,z,obs.footprint,pad):
+                return True
     return False
 
 
@@ -620,6 +659,10 @@ def compute_navigable_shortest_path(
             if not obs.blocks_movement:
                 continue
             bmin, bmax = obstacle_aabb(obs)
+            if obs.footprint:
+                if ray_prism(oa, ob, obs):
+                    return False
+                continue
             # Slight padding for human shoulder clearance
             bmin_pad = Vec3(x=bmin.x - 0.3, y=bmin.y - 1.0, z=bmin.z - 0.3)
             bmax_pad = Vec3(x=bmax.x + 0.3, y=bmax.y + 1.0, z=bmax.z + 0.3)

@@ -128,7 +128,13 @@ function ground(c:ForensicCase,world:T.Group,props:Batch,light:Batch,glare:T.Tex
  }
  }
  }
+ for(const road of c.roads){
+ ctx.lineJoin='round';ctx.beginPath();road.forEach(p=>ctx.lineTo(p.x,p.z))
+ ctx.strokeStyle='#222d3e';ctx.lineWidth=6;ctx.stroke()
+ ctx.setLineDash([2,2]);ctx.strokeStyle='#adb8b0';ctx.lineWidth=.16;ctx.stroke();ctx.setLineDash([])
+ }
  for(const o of c.obstacles){
+ if(o.footprint?.length)continue
  ctx.save();ctx.shadowBlur=46;ctx.shadowColor='#020913';ctx.shadowOffsetX=16;ctx.shadowOffsetY=12
  rect('#152333',o.center.x,o.center.z,o.size.width,o.size.depth);ctx.restore()
  }
@@ -144,6 +150,21 @@ function ground(c:ForensicCase,world:T.Group,props:Batch,light:Batch,glare:T.Tex
 
 function structure(o:Obstacle,world:T.Group,props:Batch,lights:Batch,rand:()=>number){
  const {width:w,height:h,depth:d}=o.size,{x,z}=o.center,y=o.base_y+h
+ if(o.footprint?.length){
+ const shape=new T.Shape(o.footprint.map(p=>new T.Vector2(p.x,-p.z)))
+ const geo=new T.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false}).rotateX(-Math.PI/2)
+ const mat=new T.MeshStandardMaterial({color:'#465c76'})
+ mat.onBeforeCompile=s=>{
+ s.vertexShader='varying vec3 vLocal; varying float facing;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLocal=position;facing=normal.y;')
+ s.fragmentShader='varying vec3 vLocal; varying float facing;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+ if(abs(facing)<.1 && fract(vLocal.y/3.35)>.38 && fract((vLocal.x+vLocal.z)*.48)>.32)
+ {
+ float code=dot(floor(vec2((vLocal.x+vLocal.z)*.48,vLocal.y/3.35)),vec2(17.31,8.73));
+ diffuseColor.rgb=fract(sin(code)*843.95)>.82?vec3(.86,.5,.24):diffuseColor.rgb*.39;
+ }`)
+ }
+ const m=new T.Mesh(geo,mat);m.position.y=o.base_y;m.castShadow=m.receiveShadow=true;world.add(m);return m
+ }
  const tower=o.kind==='building', garage=o.id==='BLDG_GARAGE'
  const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color:tower?o.color:o.kind==='hedge'?'#578548':'#92a3b7'}))
  mesh.position.set(x,y-h/2,z);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh)

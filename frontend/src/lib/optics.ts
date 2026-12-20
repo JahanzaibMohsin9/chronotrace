@@ -44,6 +44,17 @@ export function ray(c:ForensicCase,p:RayHitProof,glare:T.Texture){
  const index=[Math.abs(local.x/size.width),Math.abs(local.y/size.height),Math.abs(local.z/size.depth)]
  const i=index.indexOf(Math.max(...index))
  const normal=new T.Vector3().setComponent(i,Math.sign(local.getComponent(i))).applyAxisAngle(up,-yaw)
+ if(obs?.footprint?.length&&Math.abs(local.y)<size.height/2-.001){
+ let min=Infinity
+ const points=obs.footprint
+ points.forEach((a,i)=>{
+ const b=points[(i+1)%points.length],v=new T.Vector3(b.z-a.z,0,a.x-b.x)
+ if(!v.lengthSq())return
+ v.normalize()
+ const dist=Math.abs(v.x*(end.x-a.x)+v.z*(end.z-a.z))
+ if(dist<min){min=dist;normal.copy(v).multiplyScalar(v.dot(dir)>0?-1:1)}
+ })
+ }
  marker.position.copy(end).addScaledVector(normal,.09);marker.lookAt(marker.position.clone().add(normal))
  hit.material.color.set(color);hit.position.copy(marker.position);hit.scale.setScalar(3+Math.sin(phase*6.28))
  }

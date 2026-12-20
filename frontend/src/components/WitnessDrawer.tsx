@@ -1,5 +1,6 @@
 "use client";
 
+import {dictate,ingestLog} from "@/lib/intake"
 import React, { useState } from "react";
 import {
   Camera,
@@ -21,6 +22,7 @@ import type {
 import { extractStatementApi, formatCaseTime } from "@/lib/api";
 
 interface WitnessDrawerProps {
+  onLog:(c:ForensicCase)=>void; analyzing:boolean;
   caseData: ForensicCase;
   report: AnalysisReport | null;
   onUpdateClaim: (claimId: string, patch: Partial<Claim>) => void;
@@ -49,7 +51,7 @@ function renderHighlightedText(raw: string, quote: string): React.ReactNode {
 }
 
 export default function WitnessDrawer({
-  caseData,
+  caseData,onLog,analyzing,
   report,
   onUpdateClaim,
   onAddExtracted,
@@ -151,7 +153,7 @@ export default function WitnessDrawer({
 
       {/* Live Neuro-Symbolic Statement Composer */}
       {composerOpen && (
-        <div className="border-b border-slate-800 bg-slate-900/75 p-3 text-xs">
+        <div className="max-h-[80%] shrink-0 overflow-auto border-b border-slate-800 bg-slate-900/75 p-3 text-xs">
           <div className="mb-2 flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-semibold text-cyan-300">
               <Sparkles className="h-3.5 w-3.5" />
@@ -168,7 +170,7 @@ export default function WitnessDrawer({
             >
               <option value="auto">Auto (gpt-6-luna → DeepSeek → Offline)</option>
               <option value="openai">OpenAI gpt-6-luna (Vision+JSON)</option>
-              <option value="deepseek">DeepSeek Flash</option>
+              <option value="deepseek">Fast · DeepSeek Flash</option>
               <option value="offline">Offline Deterministic ($0)</option>
             </select>
           </div>
@@ -202,6 +204,19 @@ export default function WitnessDrawer({
             className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
           />
 
+          <div className="mb-2 flex items-center gap-2">
+          <button className="studio-btn" title="Uses browser speech recognition, which may send audio online" onClick={()=>dictate(text=>setStatementText(prev=>prev+' '+text),()=>setErrMsg('Speech unavailable. Enter the statement as text.'))}>Dictate</button>
+          <label>CSV / JSON log<input className="block w-44" type="file" accept=".csv,.json" onChange={async e=>{
+            const f=e.target.files?.[0];if(!f)return
+            try{onLog(ingestLog(caseData,await f.text()));setErrMsg(null)}
+            catch(err){setErrMsg(String(err))}
+          }}/></label></div>
+          <details><summary>Log format and actor IDs</summary>
+          <code className="break-all">source_type,actor_id,t,landmark_id,x,z<br/>gps,{caseData.actors[0].id},0,,1,2<br/>keycard,{caseData.actors[0].id},5,{caseData.landmarks[0].id},,</code>
+          <p>JSON accepts an array with the same fields. Time in case seconds, local metres.</p>
+          {caseData.actors.map(a=><p key={a.id}>{a.name} · {a.id}</p>)}
+          {caseData.landmarks.map(a=><p key={a.id}>{a.name} · {a.id}</p>)}</details>
+          {(extracting||analyzing||lastMeta)&&<p role="status" className="py-2 text-cyan-200">Parse → Ground → Raycast → Z3 · {extracting?'Extracting':analyzing?'Checking':'Complete'}</p>}
           {/* Sample prompts */}
           {caseData.suggested_live_prompts.length > 0 && (
             <div className="mb-2 space-y-1">
@@ -359,7 +374,14 @@ export default function WitnessDrawer({
                 </div>
               )}
 
-              {/* Live Uncertainty Interval Slider (Watch Z3 Flip SAT/UNSAT!) */}
+              {claim.claim_type==='observation'&&<div className="space-y-2 my-2">
+                <label>Test <select className="bg-slate-800 p-1" value={claim.check??'sight'} onChange={e=>onUpdateClaim(claim.id,{check:e.target.value as Claim['check']})}>
+                <option value="sight">Line of sight</option><option value="plate">Plate detail</option><option value="face">Face detail</option><option value="sound">Sound</option></select></label>
+                {(claim.check==='face'||claim.check==='plate')&&<label> Night <input type="checkbox" checked={!!claim.night} onChange={e=>onUpdateClaim(claim.id,{night:e.target.checked})}/></label>}
+                {claim.camera&&(['yaw','pitch','fov','range_m'] as const).map(key=><label key={key} className="block">{key} {claim.camera![key].toFixed(1)}
+                <input type="range" min={key==='yaw'?-180:key==='pitch'?-90:1} max={key==='yaw'?180:key==='pitch'?90:key==='fov'?175:300} value={claim.camera![key]} onChange={e=>onUpdateClaim(claim.id,{camera:{...claim.camera!,[key]:Number(e.target.value)}})}/></label>)}
+                {claim.check==='sound'&&(['source_db','ambient_db','loss_per_wall_db'] as const).map(key=><label className="block" key={key}>{key} {claim[key]} <input type="range" min="0" max="150" value={claim[key]} onChange={e=>onUpdateClaim(claim.id,{[key]:Number(e.target.value)})}/></label>)}
+              </div>}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs text-slate-400">
                   <span className="flex items-center gap-1">
@@ -372,7 +394,7 @@ export default function WitnessDrawer({
                 </div>
                 <input
                   type="range"
-                  min={1}
+                  min={0}
                   max={90}
                   step={1}
                   value={claim.uncertainty_sec}

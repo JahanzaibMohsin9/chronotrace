@@ -104,3 +104,18 @@ def extract(req: ExtractStatementRequest):
 @app.get("/api/benchmark", response_model=BenchmarkSuiteReport)
 def benchmark():
     return run_benchmark_suite()
+
+class SceneRequest(BaseModel):
+    query: str = ""
+    floorplan: bool = False
+    image: str | None = None
+
+
+@app.post("/api/scene", response_model=ForensicCase)
+def import_scene(req: SceneRequest):
+    from .scenes import floorplan, lookup
+    try:
+        return floorplan(req.image) if req.floorplan else lookup(req.query.strip())
+    except Exception as exc:
+        raise HTTPException(422, "Scene import failed. Check the address or image, or use an offline preset.") from exc
+
