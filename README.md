@@ -1,41 +1,41 @@
 # ChronoTrace
 
-ChronoTrace reconstructs a timeline from statements and records. Three.js replays the geometry, a segment raycaster tests observations, and Z3 checks whether the time windows permit the claimed travel. Findings depend on the model and require human review.
+Cross-examine witness statements in 3D with formal Z3 proofs, GPU viewsheds, and real OpenStreetMap cities.
 
-## Local setup
+![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS-2026-7356ed)
+![50+ Automated Benchmarks](https://img.shields.io/badge/Automated_benchmarks-54%2F54-007c66)
+![0% Control False Positives](https://img.shields.io/badge/Control_false_positives-0%25-007c66)
+![Z3 SMT/MaxSAT](https://img.shields.io/badge/Z3-SMT%2FMaxSAT-195fa1)
+[![Live demo](https://img.shields.io/badge/Live_demo-chronotrace.duckdns.org-007c66)](https://chronotrace.duckdns.org)
+![Video placeholder](https://img.shields.io/badge/Video-pending-53657a)
 
-Use Python 3.12 and a Node.js version supported by Next.js 16. From the repository root in PowerShell, start the API in one terminal.
+## A 35-second case review
+
+Open **Harbor Street Hit-and-Run** and select **Director**. Turn on voice for narration where the browser supports it. The briefing follows the evidence in the current case.
+
+| 00–07 s · Establish | 07–14 s · Inspect | 14–26 s · Replay | 26–35 s · Test |
+| --- | --- | --- | --- |
+| Locate the crosswalk in the live CCTV feed. | Look through David’s eyes. The warehouse intercepts the ray 33.276 m away. | Watch the truck block Priya’s view. The plate detail spans 10.11 arcminutes against a 10 arcminute night threshold. | Marcus needs 37.92 s for the modeled route. His records allow 35 s. |
+
+In **Findings**, expand Marcus’s route and widen the windows by 1.46 s each. The green meeting point marks where the two travel budgets overlap. The two sightline conflicts remain. **Export** opens a printable exhibit with captured WebGL views, proof traces and a JSON download.
+
+## Local quickstart
+
+Use PowerShell 7 with Python 3.12, Node.js 22 and npm on PATH. Run one command per terminal from the repository root. The scripts install missing dependencies on the first run.
 
 ```powershell
-Set-Location backend
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\uvicorn app.main:app --port 8010
+./start-api.ps1
+./start-studio.ps1
 ```
 
-In another terminal, install and build the studio.
+Open [the studio](http://localhost:3000) or [the API explorer](http://127.0.0.1:8010/docs). Once dependencies are installed, the built-in cases, cached maps, sample floorplan, local text parser, proofs and PDF export work without keys or external data services. Use a WebGL 2 browser. **Lower resolution** bypasses bloom and shadows.
 
-```powershell
-Set-Location frontend
-npm ci
-npm run build
-npm start
-```
+## Try a different question
 
-Open [the studio](http://localhost:3000). For development use `npm run dev`. Install dependencies and build once with internet access. The build bundles the fonts. Local playback, solving, text parsing, preset maps, the sample plan, Director and exhibit export run without external services.
-
-## Review a case
-
-- Select **Director** on the original Harbor Street case for the 35-second tour. Use **Moments** to replay the truck approach. Drag the scene to orbit, scroll to zoom, and right-drag to pan.
-- Switch witnesses with the arrows above the monitor. Select the image to enter POV. The HUD shows world eye elevation and distance to the first hit or claimed target. Rays point at claimed locations. Moving actor tracks are separate replay data. Findings refer to the claim time, while the monitor follows the playhead.
-- Use **Viewshed** to compare visible and blind surfaces. In **Findings**, expand a travel contradiction and choose **Inspect route**. Scrub between the two claims to compare forward and backward reach. Simulations apply to the current case until you end the simulation. Other contradictions can remain.
-- Move a window by its body or drag its right edge to change uncertainty. The arrow keys change a focused handle in one-second steps. **Evidence** also exposes sliders, claim toggles, optical and sound tests, camera parameters and witness pin placement.
-- **Scene** opens the map and floorplan imports and placement tools. Imported positions are examples. Place a target, then place witnesses or cameras. New walls and parked vehicles use fixed dimensions. Edits are in memory. Switching cases resets edits.
-- **Export** opens a printable exhibit. Allow the local popup, then print, save as PDF or download the case and report as JSON.
-
-## Inputs and assumptions
-
-Text parsing defaults to the local catalog. Use **Evidence → Add evidence** for text and logs. CSV accepts simple unquoted rows. JSON takes an array of the same fields. Use case-relative seconds and either a landmark ID or local x and z coordinates in metres.
+- **Could a guard hear the vault latch?** In Meridian Gallery, expand Tomas Bell’s latch finding. A 62 dB source reaches the desk at 8.5 dB against 40 dB ambient noise. Adjust wall loss and source level in **Evidence**.
+- **What blocked the crossing?** In **Scene**, open Times Square or Shibuya Crossing. Compare a polygonal building hit, a passing bus and an elevated clear sightline. Use the monitor arrows, drag in POV and select **Reset Look**. The playhead drives the monitor. Findings refer to the reported time.
+- **What would change the proof?** Drag a claim window or its right edge to edit time or tolerance. Move a witness pin, adjust a CCTV cone or place a wall. Select Greenway Crosswalk for a consistent control. Edits are in memory.
+- **Can records corroborate testimony?** Use **Evidence → Add evidence → Batch Import → Load Sample GPS + Keycard CSV**. Import up to 100 simple unquoted CSV rows or a JSON array with the same fields. Use case seconds and either a landmark or local coordinates in metres.
 
 ```csv
 source_type,actor_id,t,landmark_id,x,z
@@ -43,27 +43,63 @@ gps,ACT_MARCUS,0,,-24,-12
 keycard,ACT_MARCUS,25,LM_GARAGE_GATE,,
 ```
 
-Dictation needs browser speech support and may use an online recognition service. For handwritten notes or a custom plan, configure `OPENAI_API_KEY` in `backend/.env` and select OpenAI for note photos. Fast text mode uses `DEEPSEEK_API_KEY`. Online features transmit the supplied evidence or location to the chosen service. When offline, use typed text and the bundled plan. Review image interpretations and calibrate scale before relying on them.
+## From testimony to a replayable proof
 
-Preset geometry is derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL](https://opendatacommons.org/licenses/odbl/). The four local JSON extracts contain projected building ways and selected highways. Custom searches use Nominatim for addresses and Overpass with a map API fallback for features. Heights use the tagged height, 3.2 m per level, or a 12 m default. Single closed ways omit complex relations and courtyard holes. Roads, furnishings and lighting are illustrative. Only registered obstacles and dynamic occluders block rays.
+```mermaid
+flowchart LR
+  A[Text or optional photo] --> B[Local parser or structured AI extraction]
+  B --> C[Quote spans and scene IDs]
+  D[GPS and keycard records] --> E
+  C --> E[Claims in x, y, z and time]
+  F[OSM polygons or floorplan] --> G[Scene geometry and moving occluders]
+  G --> H[3D raycasts and sensor tests]
+  E --> H
+  E --> I[A* travel bounds and time windows]
+  G --> I
+  I --> J[Z3 SMT cores and clock sensitivity]
+  H --> K[Weighted MaxSAT]
+  J --> K
+  K --> L[AnalysisReport and SMT-LIB2]
+  G --> M[Three.js replay and GPU viewsheds]
+  L --> M
+  L --> N[Cross-examination briefs]
+  M --> O[Printable exhibit and JSON]
+  N --> P[Human review]
+  O --> P
+```
 
-CCTV uses a circular viewing cone. Yaw is clockwise from north, pitch positive upward. Detail checks use assumed minimum angles of 5 arcminutes for plate characters and 20 for faces, doubled at night. Sound uses 343 m/s, free-field inverse-square intensity and configurable loss per intersected static barrier. These are adjustable screening assumptions. The optical window uses samples spaced at most one second apart. A dynamic hit at the nominal time is flagged when at least 40% of samples are blocked.
-
-The travel model uses a planar eight-neighbour grid, A* smoothing and landmark radii. Reach overlays use unsmoothed grid distances and can differ near corners. Elevation affects line of sight. Stair and lift travel between floors is outside this model. Static map viewsheds sample a depth cube, while individual rays intersect prism sides and caps directly. MaxSAT retention is the fraction of a source's claims kept by a weighted solution, not a probability of truth.
+| Layer | Implementation |
+| --- | --- |
+| Studio | Next.js, React, TypeScript, Tailwind CSS and Three.js. One WebGL renderer handles the main view and scissored camera feed. |
+| Intake | FastAPI and Pydantic stream four stages over NDJSON. The trace reports UTC times, elapsed milliseconds, provider, model and estimated cost. |
+| Geometry | Segment intersections with boxes and extruded polygons, interpolated vehicle poses, camera cones, sound and angular detail tests. |
+| Proof | A separate Z3 context per analysis, tracked assertions, pairwise and joint schedules, minimum clock adjustments and weighted evidence retention. |
 
 ## Verification
 
-Run `.venv\Scripts\python -m pytest -v` in `backend`. In `frontend` run `npx tsc --noEmit`, `npx eslint src` and `npm run build`. The benchmark dialog and `GET /api/benchmark` report the local fixture results.
+| Regression check | Result |
+| --- | ---: |
+| Scenario verdict and expected contradiction type | 54 / 54 |
+| Contradictions detected | 35 / 35 |
+| False positives among consistent controls | 0 / 19 (0.0%) |
+| Offline extraction fixtures | 5 / 5 |
 
-| Check | Fixture result |
-| --- | --- |
-| Geometry and solver scenarios | 50 / 50 |
-| False positives on controls | 0 / 19 |
-| Contradictions detected | 31 / 31 |
-| Offline extraction matches | 5 / 5 |
+Open **Benchmark** or call `GET /api/benchmark`. The suite includes all 17 Times Square and 56 Shibuya buildings, an extruded floorplan and a three-stop schedule where every pair fits but the joint constraints fail. The five extraction fixtures check scene IDs, timing, uncertainty and quote provenance. These curated results measure regression behavior only.
 
-The five text fixtures check actor, observer, target, time, uncertainty and quote verification. These small fixtures measure regression behaviour only.
+Run `.\.venv\Scripts\python.exe -m pytest -v` in `backend` for API, SMT replay and 12-thread checks. In `frontend`, run `npx tsc --noEmit`, `npx eslint src` and `npm run build`.
 
-## Deployment
+## Review boundaries and responsible AI
 
-Use the root `render.yaml` blueprint for the API. Set `ALLOWED_ORIGINS` to the comma-separated HTTPS frontend origins without trailing slashes. Set the Vercel project root to `frontend` and `NEXT_PUBLIC_API_URL` to the API origin before building. Keep provider keys on the server. The example service has no user authentication. Restrict public access before enabling paid providers or processing sensitive material.
+- **Evidence**. All incidents are fictional. Conclusions depend on the supplied map, positions and uncertainty. Weighted MaxSAT gives one correction set. A retention fraction does not measure truthfulness or establish guilt. Review original quotes, alternative explanations and the underlying data.
+- **Privacy**. Auto uses configured providers and falls back to the scene catalog. Select Offline for local typed statements. Online extraction can send statements, images and scene context to providers. Browser dictation may use a remote service. AI Counsel is opt-in. It selects reviewed follow-ups from the relevant proof and cannot rewrite facts or verdicts. The local brief remains available on failure.
+- **Sensors**. CCTV uses a circular cone. Detail thresholds are 5 arcminutes for plate characters and 20 for faces, doubled at night. Sound assumes 343 m/s, free-field spreading and configurable loss per static barrier. A dynamic hit at claim time is flagged if at least 40% of window samples are blocked.
+- **Travel**. The planar eight-neighbor model smooths A* paths and accounts for landmark radii. Grid estimates may differ near corners. The overlay includes the smoothed midpoint for a pair and samples the ordered itinerary for a chain. Vertical travel between floors is outside the model. GPU viewsheds and intake’s radial preview illustrate visibility. The solver uses the individual ray tests.
+- **Maps**. Cached building and road extracts come from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL](https://opendatacommons.org/licenses/odbl/). Custom lookup uses Nominatim, Overpass and a map API fallback. Heights can be estimated from levels or default to 12 m. Single ways omit courtyard holes and complex relations. Review scale and openings before using a traced plan.
+
+## Hosting
+
+The live demo runs on one Ubuntu 24.04 VM. [deploy/setup-vm.sh](deploy/setup-vm.sh) installs Node.js 22, Python and Caddy, builds the studio and runs the API and studio under systemd. Caddy serves both from one HTTPS origin and proxies `/api/*` to the API. Copy the source archive, `backend.env` and the script to `/tmp` on the VM, then run `sudo bash /tmp/setup-vm.sh your.domain`.
+
+Use [render.yaml](render.yaml) as a Render Blueprint. The [API container](backend/Dockerfile) listens on `PORT` (default 8010) and exposes `/api/health`. For Fly.io, use `backend` as the Docker build context and match the internal port. Set `ALLOWED_ORIGINS` to a comma-separated list of exact studio origins without trailing slashes.
+
+Set Vercel’s project root to `frontend` and define `NEXT_PUBLIC_API_URL` as the API origin before building. The studio retries cold starts. Keep `OPENAI_API_KEY` and `DEEPSEEK_API_KEY` in backend secrets or local `backend/.env`. Both are optional. The demo API has no authentication. Restrict access before enabling paid services or handling sensitive inputs.
