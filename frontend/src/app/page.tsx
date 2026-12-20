@@ -1,27 +1,22 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {exhibit,type Views} from "@/lib/exhibit"
-import SceneBuilder,{place,type Placement} from '@/components/SceneBuilder'
-import {Blocks,Clapperboard,Undo2} from 'lucide-react'
+import { exhibit, type Views } from "@/lib/exhibit";
+import SceneBuilder, { place, type Placement } from "@/components/SceneBuilder";
+import { Blocks, Clapperboard, Undo2 } from "lucide-react";
 import HeaderBar from "@/components/HeaderBar";
 import SceneViewport3D from "@/components/SceneViewport3D";
 import TimelineScrubber from "@/components/TimelineScrubber";
 import WitnessDrawer from "@/components/WitnessDrawer";
 import ProofPanel from "@/components/ProofPanel";
 import BenchmarkModal from "@/components/BenchmarkModal";
-import {
-  analyzeCaseApi,
-  fetchCases,
-
-} from "@/lib/api";
+import { analyzeCaseApi, fetchCases } from "@/lib/api";
 import type {
   AnalysisReport,
   Claim,
   ExtractStatementResponse,
   ForensicCase,
   KinematicProof,
-
   RayHitProof,
   Vec3,
 } from "@/lib/types";
@@ -30,35 +25,49 @@ export default function ChronoTraceStudioPage() {
   const [cases, setCases] = useState<ForensicCase[]>([]);
   const [activeCase, setActiveCase] = useState<ForensicCase | null>(null);
   const [report, setReport] = useState<AnalysisReport | null>(null);
-  const [builder,setBuilder]=useState(false)
-  const [placement,setPlacement]=useState<Placement|null>(null)
-  const [history,setHistory]=useState<ForensicCase[]>([])
-  const [original,setOriginal]=useState<ForensicCase|null>(null)
-  const [tour,setTour]=useState<number|null>(null)
-  const directing=tour!==null
-  useEffect(()=>{
-    if(!directing)return
-    let start=0,frame=0
-    function step(now:number){
-      if(!start)start=now
-      const elapsed=(now-start)/1000
-      if(elapsed>=35){setTour(null);return}
-      setTour(elapsed)
-      frame=requestAnimationFrame(step)
+  const [builder, setBuilder] = useState(false);
+  const [placement, setPlacement] = useState<Placement | null>(null);
+  const [history, setHistory] = useState<ForensicCase[]>([]);
+  const [trialRoute, setTrialRoute] = useState<KinematicProof | null>(null);
+  const [original, setOriginal] = useState<ForensicCase | null>(null);
+  const [tour, setTour] = useState<number | null>(null);
+  const directing = tour !== null;
+  useEffect(() => {
+    if (!directing) return;
+    let start = 0,
+      frame = 0;
+    function step(now: number) {
+      if (!start) start = now;
+      const elapsed = (now - start) / 1000;
+      if (elapsed >= 35) {
+        setTour(null);
+        return;
+      }
+      setTour(elapsed);
+      frame = requestAnimationFrame(step);
     }
-    frame=requestAnimationFrame(step)
-    return ()=>cancelAnimationFrame(frame)
-  },[directing])
-  const [left,setLeft]=useState(false)
-  const [showRight,setRight]=useState<boolean|null>(null)
-  const right=showRight??true
-  function toggle(side:boolean){
-    setBuilder(false);setPlacement(null)
-    if(side){setLeft(!left);if(!left)setRight(false)}
-    else{setRight(showRight===null?matchMedia('(max-width: 960px)').matches:!right);setLeft(false)}
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [directing]);
+  const [left, setLeft] = useState(false);
+  const [showRight, setRight] = useState<boolean | null>(null);
+  const right = showRight ?? true;
+  function toggle(side: boolean) {
+    setBuilder(false);
+    setPlacement(null);
+    if (side) {
+      setLeft(!left);
+      if (!left) setRight(false);
+    } else {
+      setRight(
+        showRight === null ? matchMedia("(max-width: 960px)").matches : !right,
+      );
+      setLeft(false);
+    }
   }
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
+  const [printError, setPrintError] = useState("");
   const [apiError, setApiError] = useState<string | null>(null);
 
   const [currentTimeSec, setCurrentTimeSec] = useState<number>(0);
@@ -84,7 +93,13 @@ export default function ChronoTraceStudioPage() {
     try {
       const res = await analyzeCaseApi(fcase, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      setReport(res);setHighlightedKinematic(k=>res.kinematic_contradictions.find(p=>p.contradiction_id===k?.contradiction_id)??null);
+      setReport(res);
+      setHighlightedKinematic(
+        (k) =>
+          res.kinematic_contradictions.find(
+            (p) => p.contradiction_id === k?.contradiction_id,
+          ) ?? null,
+      );
       setApiError(null);
     } catch (e) {
       if (controller.signal.aborted) return;
@@ -115,7 +130,7 @@ export default function ChronoTraceStudioPage() {
         void runAnalysis(fcase);
       }, delayMs);
     },
-    [runAnalysis]
+    [runAnalysis],
   );
 
   useEffect(
@@ -123,24 +138,22 @@ export default function ChronoTraceStudioPage() {
       if (analysisTimerRef.current) clearTimeout(analysisTimerRef.current);
       analysisAbortRef.current?.abort();
     },
-    []
+    [],
   );
 
-  // Boot: load all 3 flagship cases + health status
+  // Load the local case registry.
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const loadedCases = await fetchCases()
-        if (!alive) return
-        setCases(loadedCases)
+        const loadedCases = await fetchCases();
+        if (!alive) return;
+        setCases(loadedCases);
         if (loadedCases.length > 0) {
           const initial = loadedCases[0];
           setActiveCase(initial);
 
-          setCurrentTimeSec(
-            initial.initial_time
-          );
+          setCurrentTimeSec(initial.initial_time);
           await runAnalysis(initial);
         }
       } catch (e) {
@@ -148,7 +161,7 @@ export default function ChronoTraceStudioPage() {
         setApiError(
           e instanceof Error
             ? e.message
-            : "Could not reach ChronoTrace backend API on http://127.0.0.1:8010"
+            : "Could not reach ChronoTrace backend API on http://127.0.0.1:8010",
         );
       } finally {
         if (alive) setLoading(false);
@@ -182,10 +195,15 @@ export default function ChronoTraceStudioPage() {
       lastFrameRef.current = now;
       rafId = requestAnimationFrame(step);
     };
-    const resetTime=()=>{lastFrameRef.current=null}
-    document.addEventListener("visibilitychange",resetTime)
+    const resetTime = () => {
+      lastFrameRef.current = null;
+    };
+    document.addEventListener("visibilitychange", resetTime);
     rafId = requestAnimationFrame(step);
-    return () => {cancelAnimationFrame(rafId);document.removeEventListener("visibilitychange",resetTime)}
+    return () => {
+      cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", resetTime);
+    };
   }, [isPlaying, playbackSpeed, activeCase]);
 
   const handleSelectCase = (caseId: string) => {
@@ -193,15 +211,20 @@ export default function ChronoTraceStudioPage() {
     if (!found) return;
     // Clone clean copy so edits don't mutate preset bank
     const fresh: ForensicCase = JSON.parse(JSON.stringify(found));
-    setBuilder(false);setHistory([]);setPlacement(null);setOriginal(null);setTour(null);setActiveCase(fresh);setReport(null);
+    setBuilder(false);
+    setHistory([]);
+    setPlacement(null);
+    setTrialRoute(null);
+    setOriginal(null);
+    setTour(null);
+    setActiveCase(fresh);
+    setReport(null);
     setPovClaimId(null);
     setXRayMode(false);
     setHighlightedKinematic(null);
     setPinMoveClaimId(null);
     setIsPlaying(false);
-    setCurrentTimeSec(
-      fresh.initial_time
-    );
+    setCurrentTimeSec(fresh.initial_time);
     scheduleAnalysis(fresh);
   };
 
@@ -210,7 +233,7 @@ export default function ChronoTraceStudioPage() {
     const updated: ForensicCase = {
       ...activeCase,
       claims: activeCase.claims.map((c) =>
-        c.id === claimId ? { ...c, ...patch } : c
+        c.id === claimId ? { ...c, ...patch } : c,
       ),
     };
     setActiveCase(updated);
@@ -218,16 +241,43 @@ export default function ChronoTraceStudioPage() {
     scheduleAnalysis(updated, "enabled" in patch ? 0 : 200);
   };
 
-  function simulate(ids:string[],speed=0,drift=0,time?:number){
-    if(!activeCase)return
-    setOriginal(original??activeCase)
-    const updated={...activeCase,claims:activeCase.claims.map(q=>!ids.includes(q.id)?q:
-        speed?{...q,max_speed_override_mps:speed}:drift?{...q,uncertainty_sec:q.uncertainty_sec+drift}:{...q,t_center_sec:time!})}
-    setActiveCase(updated);scheduleAnalysis(updated)
-    setIsPlaying(false);setPovClaimId(time!==undefined?ids[0]:null)
-    const k=report?.kinematic_contradictions.find(k=>k.claim_ids[0]===ids[0])
-    setHighlightedKinematic(k??null)
-    setCurrentTimeSec(time??(k?(k.t1_interval[0]+k.t2_interval[1])/2:0))
+  function simulate(ids: string[], speed = 0, drift = 0, time?: number) {
+    if (!activeCase) return;
+    setTour(null);
+    setOriginal(original ?? activeCase);
+    const updated = {
+      ...activeCase,
+      claims: activeCase.claims.map((q) =>
+        !ids.includes(q.id)
+          ? q
+          : speed
+            ? { ...q, max_speed_override_mps: speed }
+            : drift
+              ? { ...q, uncertainty_sec: q.uncertainty_sec + drift }
+              : { ...q, t_center_sec: time! },
+      ),
+    };
+    setActiveCase(updated);
+    scheduleAnalysis(updated);
+    setIsPlaying(false);
+    setPovClaimId(time !== undefined ? ids[0] : null);
+    const k = report?.kinematic_contradictions.find(
+      (k) => k.claim_ids[0] === ids[0],
+    );
+    setHighlightedKinematic(null);
+    setTrialRoute(
+      k
+        ? {
+            ...k,
+            max_speed_mps: speed || k.max_speed_mps,
+            t1_interval: [k.t1_interval[0] - drift, k.t1_interval[1] + drift],
+            t2_interval: [k.t2_interval[0] - drift, k.t2_interval[1] + drift],
+          }
+        : null,
+    );
+    setCurrentTimeSec(
+      time ?? (k ? (k.t1_interval[0] + k.t2_interval[1]) / 2 : 0),
+    );
   }
 
   const handleAddExtracted = (res: ExtractStatementResponse) => {
@@ -245,28 +295,43 @@ export default function ChronoTraceStudioPage() {
   };
 
   const handleRepositionWitnessPin = (claimId: string, pos: Vec3) => {
-    if(placement&&activeCase){
-      const next=place(activeCase,placement,pos,currentTimeSec)
-      setHistory(h=>[...h,activeCase]);setActiveCase(next);scheduleAnalysis(next,200)
-      setPlacement(null)
-      return
+    if (placement && activeCase) {
+      const next = place(activeCase, placement, pos, currentTimeSec);
+      setHistory((h) => [...h, activeCase]);
+      setActiveCase(next);
+      scheduleAnalysis(next, 200);
+      setPlacement(null);
+      return;
     }
     setPinMoveClaimId(null);
-    const camera=activeCase?.claims.find(q=>q.id===claimId)?.camera
-    handleUpdateClaim(claimId,camera?{camera:{...camera,position:{...pos,y:camera.position.y}}}: { observer_pos_override: pos });
+    const camera = activeCase?.claims.find((q) => q.id === claimId)?.camera;
+    handleUpdateClaim(
+      claimId,
+      camera
+        ? { camera: { ...camera, position: { ...pos, y: camera.position.y } } }
+        : { observer_pos_override: pos },
+    );
   };
 
   const handleEnterPov = (proof: RayHitProof) => {
     setCurrentTimeSec(proof.t_eval_sec);
-    setIsPlaying(false);setPovClaimId(proof.claim_id);setRight(false);
+    setHighlightedKinematic(null);
+    setIsPlaying(false);
+    setPovClaimId(proof.claim_id);
+    setRight(false);
   };
 
-  const captureRef=useRef<()=>Views>(null)
+  const captureRef = useRef<() => Views>(null);
   const handleExportDossier = () => {
-    if(!activeCase||!report||!captureRef.current||analyzing||apiError)return
-    try{exhibit(activeCase,report,captureRef.current,!!original)}
-    catch(e){setApiError(String(e))}
-  }
+    if (!activeCase || !report || !captureRef.current || analyzing || apiError)
+      return;
+    try {
+      setPrintError("");
+      exhibit(activeCase, report, captureRef.current, !!original);
+    } catch (e) {
+      setPrintError(String(e));
+    }
+  };
 
   if (loading) {
     return (
@@ -281,9 +346,7 @@ export default function ChronoTraceStudioPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#04070f] p-6">
         <div className="max-w-lg rounded-2xl border border-rose-500/50 bg-rose-950/30 p-6 text-sm text-rose-200">
-          <h2 className="mb-2 text-base font-bold">
-            Backend API Unreachable
-          </h2>
+          <h2 className="mb-2 text-base font-bold">Backend API Unreachable</h2>
           <p className="mb-3 text-xs text-rose-100/80">{apiError}</p>
           <p className="font-mono text-xs text-slate-300">
             Start FastAPI backend: <code>uvicorn app.main:app --port 8010</code>
@@ -293,22 +356,49 @@ export default function ChronoTraceStudioPage() {
     );
   }
 
-  const david=report?.optical_proofs.find(p=>p.status==="BLOCKED_STATIC")
-  const priya=report?.optical_proofs.find(p=>p.status==="BLOCKED_DYNAMIC")
-  const travel=report?.kinematic_contradictions[0]
-  const replayTime=tour===null?currentTimeSec:tour<7?activeCase.initial_time:tour<14?david?.t_eval_sec??0:tour<26?(priya?.t_eval_sec??0)+(tour-20)*.62:
-    travel?Math.max(0,travel.t1_interval[0]+(tour-26)/9*travel.max_available_time_sec):0
+  const david = report?.optical_proofs.find(
+    (p) => p.status === "BLOCKED_STATIC",
+  );
+  const priya = report?.optical_proofs.find(
+    (p) => p.status === "BLOCKED_DYNAMIC",
+  );
+  const travel = report?.kinematic_contradictions[0];
+  const replayTime =
+    tour === null
+      ? currentTimeSec
+      : tour < 7
+        ? activeCase.initial_time
+        : tour < 14
+          ? (david?.t_eval_sec ?? 0)
+          : tour < 26
+            ? (priya?.t_eval_sec ?? 0) + (tour - 20) * 0.62
+            : travel
+              ? Math.max(
+                  0,
+                  travel.t1_interval[0] +
+                    ((tour - 26) / 9) * travel.max_available_time_sec,
+                )
+              : 0;
   return (
     <div className="studio">
       <HeaderBar
         cases={cases}
         activeCaseId={activeCase.id}
         onSelectCase={handleSelectCase}
-        left={left} right={right} toggle={toggle}
+        left={left}
+        right={right}
+        toggle={toggle}
         onOpenBenchmark={() => setBenchmarkOpen(true)}
-        onExportDossier={handleExportDossier}
+        onExportDossier={
+          analyzing || apiError ? undefined : handleExportDossier
+        }
       />
 
+      {printError && (
+        <button onClick={() => setPrintError("")}>
+          {printError} · Dismiss
+        </button>
+      )}
       {apiError && (
         <div className="border-b border-rose-500/40 bg-rose-950/60 px-4 py-1.5 font-mono text-xs text-rose-200">
           ⚠ {apiError}
@@ -316,69 +406,220 @@ export default function ChronoTraceStudioPage() {
       )}
 
       <main className="workspace">
-        {builder&&<SceneBuilder close={()=>setBuilder(false)} begin={kind=>{setBuilder(false);setPlacement(kind);setPovClaimId(null);setIsPlaying(false)}} load={c=>{
-          setCases(all=>[...all.filter(a=>a.id!==c.id),c]);setActiveCase(c);setReport(null);setPovClaimId(null);setHighlightedKinematic(null);setXRayMode(false);setOriginal(null);setBuilder(false);setHistory([]);setCurrentTimeSec(c.initial_time);scheduleAnalysis(c)
-        }} undo={history.length?()=>{const c=history[history.length-1];setHistory(history.slice(0,-1));setActiveCase(c);scheduleAnalysis(c)}:undefined}/>}
-        {activeCase.attribution&&<a className="attribution" href="https://www.openstreetmap.org/copyright" target="_blank">{activeCase.attribution}</a>}
-        <div className="actions">
-        {!directing&&<button className="glass studio-btn" title="Scene builder" onClick={()=>{setLeft(false);setRight(false);setBuilder(true);setPlacement(null);setPinMoveClaimId(null);setIsPlaying(false)}}><Blocks/>Scene</button>}
-        {(directing||(activeCase.id==='harbor-street-hit-and-run'&&david&&priya&&travel))&&<button className="glass studio-btn" title="Director mode" onClick={()=>{
-          setTour(directing?null:0);setIsPlaying(false);setLeft(false);setRight(false);setPovClaimId(null);setHighlightedKinematic(null)
-        }}><Clapperboard/>{tour===null?"Director":tour<7?"01  ·  Harbor Street":tour<14?"02  ·  David’s sightline":tour<26?"03  ·  Truck crossing":"04  ·  Marcus’s route"}{directing&&'  ×'}</button>}
-        {original&&<button className="glass studio-btn" onClick={()=>{setActiveCase(original);scheduleAnalysis(original);setOriginal(null);setPovClaimId(null)}}><Undo2/>End simulation</button>}
-        </div>
-        <SceneViewport3D captureRef={captureRef} tour={tour}
-              caseData={activeCase}
-              report={report}
-              currentTimeSec={replayTime}
-              povClaimId={tour!==null&&tour>=7&&tour<14?david?.claim_id??null:povClaimId}
-              onView={id=>{setRight(false);setPovClaimId(id)}} onExitPov={() => setPovClaimId(null)}
-              xRayMode={tour===null?xRayMode:tour>=7&&tour<14}
-              onToggleXRay={() => setXRayMode((v) => !v)}
-              highlightedKinematic={tour!==null&&tour>=26?travel??null:highlightedKinematic}
-              pinMoveClaimId={placement??pinMoveClaimId}
-              onRepositionWitnessPin={handleRepositionWitnessPin}
-              onCancelPinMove={() => {setPinMoveClaimId(null);setPlacement(null)}}
-            />
-        {left&&<aside className="left glass"><WitnessDrawer key={activeCase.id} analyzing={analyzing} onLog={c=>{setActiveCase(c);scheduleAnalysis(c)}}
-            caseData={activeCase}
-            report={report}
-            onUpdateClaim={handleUpdateClaim}
-            onAddExtracted={handleAddExtracted}
-            pinMoveClaimId={pinMoveClaimId}
-            onStartPinMove={(id) => {setLeft(false);setPovClaimId(null);
-              setPinMoveClaimId((cur) => (cur === id ? null : id))}
-            }
-            onJumpToTime={(t) => {
+        {builder && (
+          <SceneBuilder
+            close={() => setBuilder(false)}
+            begin={(kind) => {
+              setBuilder(false);
+              setPlacement(kind);
+              setPovClaimId(null);
               setIsPlaying(false);
-              setCurrentTimeSec(t);
             }}
-          /></aside>}
-        {right&&<aside className={showRight===null?"right glass auto":"right glass"}><ProofPanel simulate={simulate}
-            caseData={activeCase}
-            report={report}
-            analyzing={analyzing}
-            povClaimId={povClaimId}
-            onEnterPov={handleEnterPov}
-            highlightedKinematic={highlightedKinematic}
-            onSelectKinematic={k=>{setHighlightedKinematic(k);if(k){setPovClaimId(null);setCurrentTimeSec((k.t1_interval[0]+k.t2_interval[1])/2);setIsPlaying(false);setRight(false)}}}
-          /></aside>}
-      </main>
-      <TimelineScrubber onUpdate={handleUpdateClaim}
-            caseData={activeCase}
-            report={report}
-            currentTimeSec={replayTime}
-            onChangeTime={(t) => {
-              setIsPlaying(false);
-              setCurrentTimeSec(t);
+            load={(c) => {
+              setCases((all) => [...all.filter((a) => a.id !== c.id), c]);
+              setActiveCase(c);
+              setReport(null);
+              setPovClaimId(null);
+              setHighlightedKinematic(null);
+              setXRayMode(false);
+              setTrialRoute(null);
+              setOriginal(null);
+              setBuilder(false);
+              setHistory([]);
+              setCurrentTimeSec(c.initial_time);
+              scheduleAnalysis(c);
             }}
-            isPlaying={isPlaying}
-            onTogglePlay={() => {if(currentTimeSec>=activeCase.duration_sec)setCurrentTimeSec(0); setIsPlaying(!isPlaying)}}
-            playbackSpeed={playbackSpeed}
-            onCycleSpeed={() =>
-              setPlaybackSpeed((s) => (s === 0.5 ? 1 : s === 1 ? 2 : 0.5))
+            undo={
+              history.length
+                ? () => {
+                    const c = history[history.length - 1];
+                    setHistory(history.slice(0, -1));
+                    setActiveCase(c);
+                    scheduleAnalysis(c);
+                  }
+                : undefined
             }
           />
+        )}
+        {activeCase.attribution && (
+          <a
+            className="attribution"
+            href="https://www.openstreetmap.org/copyright"
+            target="_blank"
+          >
+            {activeCase.attribution}
+          </a>
+        )}
+        <div className="actions">
+          {!directing && (
+            <button
+              className="glass studio-btn"
+              title="Scene builder"
+              onClick={() => {
+                setLeft(false);
+                setRight(false);
+                setBuilder(true);
+                setPlacement(null);
+                setPinMoveClaimId(null);
+                setIsPlaying(false);
+              }}
+            >
+              <Blocks />
+              Scene
+            </button>
+          )}
+          {(directing ||
+            (activeCase.id === "harbor-street-hit-and-run" &&
+              david &&
+              priya &&
+              travel)) && (
+            <button
+              className="glass studio-btn"
+              title="Director mode"
+              onClick={() => {
+                setTour(directing ? null : 0);
+                setIsPlaying(false);
+                setLeft(false);
+                setRight(false);
+                setPovClaimId(null);
+                setHighlightedKinematic(null);
+              }}
+            >
+              <Clapperboard />
+              {tour === null
+                ? "Director"
+                : tour < 7
+                  ? "01  ·  Harbor Street"
+                  : tour < 14
+                    ? "02  ·  David’s sightline"
+                    : tour < 26
+                      ? "03  ·  Truck crossing"
+                      : "04  ·  Marcus’s route"}
+              {directing && "  ×"}
+            </button>
+          )}
+          {original && (
+            <button
+              className="glass studio-btn"
+              onClick={() => {
+                setActiveCase(original);
+                scheduleAnalysis(original);
+                setTrialRoute(null);
+                setOriginal(null);
+                setPovClaimId(null);
+              }}
+            >
+              <Undo2 />
+              End simulation
+            </button>
+          )}
+        </div>
+        <SceneViewport3D
+          captureRef={captureRef}
+          tour={tour}
+          caseData={activeCase}
+          report={report}
+          currentTimeSec={replayTime}
+          povClaimId={
+            tour !== null && tour >= 7 && tour < 14
+              ? (david?.claim_id ?? null)
+              : povClaimId
+          }
+          onView={(id) => {
+            setRight(false);
+            setPovClaimId(id);
+          }}
+          onExitPov={() => {
+            setPovClaimId(null);
+            setHighlightedKinematic(null);
+            setTour(null);
+          }}
+          xRayMode={tour === null ? xRayMode : tour >= 7 && tour < 14}
+          onToggleXRay={() => setXRayMode((v) => !v)}
+          highlightedKinematic={
+            tour !== null && tour >= 26
+              ? (travel ?? null)
+              : (trialRoute ?? highlightedKinematic)
+          }
+          pinMoveClaimId={placement ?? pinMoveClaimId}
+          onRepositionWitnessPin={handleRepositionWitnessPin}
+          onCancelPinMove={() => {
+            setPinMoveClaimId(null);
+            setPlacement(null);
+          }}
+        />
+        {left && (
+          <aside className="left glass">
+            <WitnessDrawer
+              key={activeCase.id}
+              analyzing={analyzing}
+              onLog={(c) => {
+                setActiveCase(c);
+                scheduleAnalysis(c);
+              }}
+              caseData={activeCase}
+              report={report}
+              onUpdateClaim={handleUpdateClaim}
+              onAddExtracted={handleAddExtracted}
+              pinMoveClaimId={pinMoveClaimId}
+              onStartPinMove={(id) => {
+                setLeft(false);
+                setPovClaimId(null);
+                setPinMoveClaimId((cur) => (cur === id ? null : id));
+              }}
+              onJumpToTime={(t) => {
+                setIsPlaying(false);
+                setCurrentTimeSec(t);
+              }}
+            />
+          </aside>
+        )}
+        {right && (
+          <aside
+            className={showRight === null ? "right glass auto" : "right glass"}
+          >
+            <ProofPanel
+              simulate={simulate}
+              caseData={activeCase}
+              report={report}
+              analyzing={analyzing}
+              povClaimId={povClaimId}
+              onEnterPov={handleEnterPov}
+              highlightedKinematic={highlightedKinematic}
+              onSelectKinematic={(k) => {
+                setHighlightedKinematic(k);
+                if (k) {
+                  setPovClaimId(null);
+                  setCurrentTimeSec((k.t1_interval[0] + k.t2_interval[1]) / 2);
+                  setIsPlaying(false);
+                  setRight(false);
+                }
+              }}
+            />
+          </aside>
+        )}
+      </main>
+      <TimelineScrubber
+        onUpdate={handleUpdateClaim}
+        caseData={activeCase}
+        report={report}
+        currentTimeSec={replayTime}
+        onChangeTime={(t) => {
+          setTour(null);
+          setIsPlaying(false);
+          setCurrentTimeSec(t);
+        }}
+        isPlaying={isPlaying}
+        onTogglePlay={() => {
+          setTour(null);
+          if (currentTimeSec >= activeCase.duration_sec) setCurrentTimeSec(0);
+          setIsPlaying(!isPlaying);
+        }}
+        playbackSpeed={playbackSpeed}
+        onCycleSpeed={() =>
+          setPlaybackSpeed((s) => (s === 0.5 ? 1 : s === 1 ? 2 : 0.5))
+        }
+      />
       {benchmarkOpen && (
         <BenchmarkModal onClose={() => setBenchmarkOpen(false)} />
       )}

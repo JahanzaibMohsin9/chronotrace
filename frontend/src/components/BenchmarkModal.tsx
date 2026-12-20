@@ -51,7 +51,7 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
     let alive = true;
     runBenchmarkApi().then(
       (res) => alive && applyResult(res),
-      (e) => alive && applyError(e)
+      (e) => alive && applyError(e),
     );
     return () => {
       alive = false;
@@ -73,16 +73,22 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
       }
       if (e.key !== "Tab" || !dialogRef.current) return;
       const items = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)
+        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE),
       ).filter((el) => el.offsetParent !== null);
       if (items.length === 0) return;
       const first = items[0];
       const last = items[items.length - 1];
       const active = document.activeElement;
-      if (e.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+      if (
+        e.shiftKey &&
+        (active === first || !dialogRef.current.contains(active))
+      ) {
         e.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && (active === last || !dialogRef.current.contains(active))) {
+      } else if (
+        !e.shiftKey &&
+        (active === last || !dialogRef.current.contains(active))
+      ) {
         e.preventDefault();
         first.focus();
       }
@@ -96,9 +102,18 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
     };
   }, []);
 
-  const filtered =
-    data?.results.filter((r) => filterCat === "all" || r.category === filterCat) ||
-    [];
+  function matches(
+    category: string,
+    r: BenchmarkSuiteReport["results"][number],
+  ) {
+    return (
+      category === "all" ||
+      (category === "control"
+        ? r.expected_status === "CONSISTENT_SAT"
+        : r.category === category)
+    );
+  }
+  const filtered = data?.results.filter((r) => matches(filterCat, r)) || [];
 
   return (
     <div
@@ -117,15 +132,21 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-400" aria-hidden />
+            <ShieldCheck
+              className="h-5 w-5 shrink-0 text-emerald-400"
+              aria-hidden
+            />
             <div>
-              <h2 id="benchmark-title" className="text-base font-bold text-slate-100">
+              <h2
+                id="benchmark-title"
+                className="text-base font-bold text-slate-100"
+              >
                 Verification benchmark
               </h2>
               <p className="text-xs text-slate-400">
                 Live execution of Z3 SMT Unsat Cores, Weighted MaxSAT &amp; 3D
-                Static/Dynamic Raycasting across consistent controls and physical
-                contradictions
+                Static/Dynamic Raycasting across consistent controls and
+                physical contradictions
               </p>
             </div>
           </div>
@@ -174,7 +195,8 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
                     PASS RATE
                   </div>
                   <div className="font-mono text-2xl font-bold text-emerald-300">
-                    {data.passed_cases}/{data.total_cases} ({data.accuracy_pct}%)
+                    {data.passed_cases}/{data.total_cases} ({data.accuracy_pct}
+                    %)
                   </div>
                 </div>
                 <div className="rounded-xl border border-cyan-500/40 bg-cyan-950/30 p-3">
@@ -203,24 +225,31 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
                 </div>
               </div>
 
-              <p className="text-sm mb-3">{data.control_count} negative controls · Offline claim extraction {data.extraction_passed}/{data.extraction_total}</p>
+              <p className="text-sm mb-3">
+                {data.control_count} negative controls · Offline claim
+                extraction {data.extraction_passed}/{data.extraction_total}
+              </p>
               <div className="mb-3 flex flex-wrap gap-1.5">
-                {["all",...new Set(data.results.map(r=>r.category))].map(val=>{
-                  const count=data.results.filter(r=>val==="all"||r.category===val).length
-                  return [val.replaceAll("_"," ")+" ("+count+")",val]
-                }).map(([lbl,val]) => (
-                  <button
-                    key={val}
-                    onClick={() => setFilterCat(val)}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-                      filterCat === val
-                        ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
-                        : "border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600"
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+                {["all", ...new Set(data.results.map((r) => r.category))]
+                  .map((val) => {
+                    const count = data.results.filter((r) =>
+                      matches(val, r),
+                    ).length;
+                    return [val.replaceAll("_", " ") + " (" + count + ")", val];
+                  })
+                  .map(([lbl, val]) => (
+                    <button
+                      key={val}
+                      onClick={() => setFilterCat(val)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                        filterCat === val
+                          ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
+                          : "border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
               </div>
 
               {/* Results Table */}
