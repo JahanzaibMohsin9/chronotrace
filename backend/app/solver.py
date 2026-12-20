@@ -138,7 +138,7 @@ def _solve_kinematic_pair_z3(
     ) + "\n(check-sat)"
 
     explanation = (
-        f"Z3 UNSAT CORE PROVEN: {actor_name} cannot travel from {lm1_name} to {lm2_name} "
+        f"{actor_name} cannot travel from {lm1_name} to {lm2_name} "
         f"({nav_dist:.1f}m navigable path around obstacles vs. {euclidean_dist:.1f}m straight-line) "
         f"within the maximum allowed {max_available:.1f}s window. At max speed {max_speed:.1f} m/s, "
         f"travel requires ≥ {dt_min_required:.1f}s (would require {req_speed:.2f} m/s, or ≥ ±{min_drift_sec:.1f}s "
@@ -373,13 +373,13 @@ def _analyze_case_unlocked(
 
     if global_status == "CONSISTENT_SAT":
         maxsat_summary = (
-            f"GLOBAL SAT VERIFIED: All {len(active_claims)} active claims are mutually consistent "
+            f"All {len(active_claims)} active claims are mutually consistent "
             f"with 3D scene geometry, navigable obstacle paths, and declared time uncertainty bounds."
         )
     else:
         maxsat_summary = (
-            f"Z3 MAXSAT MINIMAL CORRECTION SET: Removing {len(minimal_correction_set)} claim(s) "
-            f"({', '.join(minimal_correction_set)}) restores 100% global physical & temporal consistency "
+            f"Removing {len(minimal_correction_set)} claim(s) "
+            f"({', '.join(minimal_correction_set)}) restores consistency under the model "
             f"across the remaining {len(consistent_claim_ids)} claim(s)."
         )
 

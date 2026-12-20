@@ -418,7 +418,7 @@ def build_harbor_street_case() -> ForensicCase:
         duration_sec=320.0,
         summary=(
             "At 20:14:15 a Silver Sedan struck a cyclist at Harbor & 4th South Crosswalk before fleeing north. "
-            "ChronoTrace formally tests four witness statements and a suspect walking alibi against 3D building "
+            "This replay tests three sightlines and a walking alibi against building "
             "geometry, a moving 3.6m delivery box truck, and navigable street-grid kinematics."
         ),
         bounds=SceneBounds(min_x=-58.0, max_x=58.0, min_z=-42.0, max_z=40.0, grid_step=2.0),
@@ -641,7 +641,7 @@ def build_meridian_gallery_case() -> ForensicCase:
         summary=(
             "A naive straight-line distance check thinks Julian Mercer's 18-meter move between the Vault Door "
             "and East Sculpture Wing is feasible in 22 seconds. ChronoTrace routes around the reinforced concrete "
-            "divider (~84m real corridor distance) to prove UNSAT—and catches a guard's impossible sightline "
+            "divider and checks a guard's sightline "
             "through a 2.5m marble display wall."
         ),
         bounds=SceneBounds(min_x=-30.0, max_x=30.0, min_z=-24.0, max_z=24.0, grid_step=2.0),
@@ -813,8 +813,8 @@ def build_consistent_control_case() -> ForensicCase:
         moments={"Crosswalk": 0, "Arrival": 50},
         duration_sec=120.0,
         summary=(
-            "A negative-control calibration case proving ChronoTrace produces 0% false contradictions. "
-            "Samira's 1.65m eye-level ray cleanly clears the 1.05m boxwood hedge (+0.33m clearance margin), "
+            "This control tests an unobstructed sightline and a feasible walk. "
+            "Samira's 1.65m eye-level ray clears the 1.05m boxwood hedge, "
             "and Nadia's 24m walk fits comfortably inside the uncertainty-bounded Z3 schedule (SAT)."
         ),
         bounds=SceneBounds(min_x=-34.0, max_x=34.0, min_z=-24.0, max_z=24.0, grid_step=2.0),

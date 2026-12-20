@@ -411,14 +411,14 @@ def evaluate_observation_claim(
     target_actor_name = tgt_actor.name if tgt_actor else claim.actor_id
     if primary["status"] == "BLOCKED_STATIC":
         explanation = (
-            f"OPTICALLY IMPOSSIBLE (Static Occlusion): From {obs_lm.name} (eye Y={origin.y:.2f}m) "
+            f"From {obs_lm.name} (eye Y={origin.y:.2f}m) "
             f"to {target_actor_name} at {tgt_lm.name} ({ray_len:.1f}m away), 3D ray hits "
             f"{primary['occluder_name']} ({primary['occluder_height_m']:.1f}m tall) at {primary['hit_distance_m']:.1f}m "
             f"({abs(primary['clearance_margin_m'] or 0.0):.2f}m below roofline)."
         )
     elif primary["status"] == "BLOCKED_DYNAMIC":
         explanation = (
-            f"OPTICALLY OBSTRUCTED AT CLAIMED MOMENT (Dynamic Occlusion): At T+{t_eval:.0f}s, "
+            f"At T+{t_eval:.0f}s, "
             f"{primary['occluder_name']} ({primary['occluder_height_m']:.1f}m tall) passes directly across "
             f"the sightline at {primary['hit_distance_m']:.1f}m from {obs_lm.name}, blocking view of "
             f"{target_actor_name} at {tgt_lm.name}."
@@ -430,7 +430,7 @@ def evaluate_observation_claim(
             else ""
         )
         explanation = (
-            f"LINE OF SIGHT VERIFIED CLEAR: Unobstructed {ray_len:.1f}m optical corridor from "
+            f"Unobstructed {ray_len:.1f}m optical corridor from "
             f"{obs_lm.name} (eye Y={origin.y:.2f}m) to {target_actor_name} at {tgt_lm.name}{clr}."
         )
 
