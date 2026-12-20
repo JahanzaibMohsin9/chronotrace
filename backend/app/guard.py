@@ -8,6 +8,7 @@ limits scale with the worker count.
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -53,7 +54,53 @@ def _too_many(detail: str, retry_after: int) -> JSONResponse:
     )
 
 
-def check(path: str, client: str, now: float | None = None) -> JSONResponse | None:
+def _client_ip(request: Request) -> str:
+    host = request.client.host if request.client else "unknown"
+    # Trust forwarding headers when running behind the local reverse proxy (Caddy/Nginx).
+    if host in ("127.0.0.1", "::1", "testclient"):
+        forwarded = request.headers.get("x-forwarded-for", "").strip()
+        if forwarded:
+            first = forwarded.split(",")[0].strip()
+            if first:
+                return first
+        real_ip = request.headers.get("x-real-ip", "").strip()
+        if real_ip:
+            return real_ip
+    return host
+
+
+async def _is_paid_request(request: Request, path: str) -> bool:
+    if path not in PAID_PATHS:
+        return False
+    if request.method != "POST":
+        return True
+    try:
+        raw = await request.body()
+        if not raw:
+            return True
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            return True
+    except Exception:
+        return True
+
+    if path in ("/api/intake", "/api/extract"):
+        return payload.get("preferred_provider") != "offline"
+    if path == "/api/cross-examine":
+        return bool(payload.get("enhance", False))
+    if path == "/api/scene":
+        # Bundled offline floorplan demo (no image) makes zero paid calls.
+        if payload.get("floorplan") and not payload.get("image"):
+            return False
+    return True
+
+
+def check(
+    path: str,
+    client: str,
+    now: float | None = None,
+    counts_toward_paid: bool | None = None,
+) -> JSONResponse | None:
     """Record one request and return a 429 response if it exceeds a limit."""
     rule = WINDOW_LIMITS.get(path)
     if rule is None:
@@ -61,6 +108,7 @@ def check(path: str, client: str, now: float | None = None) -> JSONResponse | No
     limit, window = rule
     now = time.time() if now is None else now
     today = time.strftime("%Y-%m-%d", time.gmtime(now))
+    use_paid_cap = (path in PAID_PATHS) if counts_toward_paid is None else counts_toward_paid
     with _lock:
         hits = _hits[(path, client)]
         while hits and hits[0] <= now - window:
@@ -70,7 +118,7 @@ def check(path: str, client: str, now: float | None = None) -> JSONResponse | No
             return _too_many(
                 f"Too many requests. Try again in {wait} s.", wait
             )
-        if path in PAID_PATHS:
+        if use_paid_cap:
             if _day["date"] != today:
                 _day.update(date=today, count=0)
             if _day["count"] >= DAILY_PAID_CAP:
@@ -90,9 +138,11 @@ def check(path: str, client: str, now: float | None = None) -> JSONResponse | No
 
 async def rate_limit(request: Request, call_next):
     # CORS preflights are not counted.
-    if request.method != "OPTIONS" and request.url.path in WINDOW_LIMITS:
-        client = request.client.host if request.client else "unknown"
-        blocked = check(request.url.path, client)
+    path = request.url.path
+    if request.method != "OPTIONS" and path in WINDOW_LIMITS:
+        client = _client_ip(request)
+        counts_toward_paid = await _is_paid_request(request, path)
+        blocked = check(path, client, counts_toward_paid=counts_toward_paid)
         if blocked is not None:
             return blocked
     return await call_next(request)

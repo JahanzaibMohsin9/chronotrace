@@ -65,3 +65,54 @@ def test_oversized_statement_is_rejected_before_any_provider_call():
         json={"case": case, "statement_text": "x" * (MAX_STATEMENT_CHARS + 1)},
     )
     assert res.status_code == 422
+
+
+def test_forwarded_ip_separates_clients_behind_proxy():
+    limit, _ = guard.WINDOW_LIMITS["/api/benchmark"]
+    for _ in range(limit):
+        r = client.get("/api/benchmark", headers={"X-Forwarded-For": "203.0.113.10"})
+        assert r.status_code == 200
+    # Same judge hits window limit...
+    assert (
+        client.get("/api/benchmark", headers={"X-Forwarded-For": "203.0.113.10"}).status_code
+        == 429
+    )
+    # ...while a second judge behind the same local Caddy proxy gets a fresh bucket!
+    assert (
+        client.get("/api/benchmark", headers={"X-Forwarded-For": "203.0.113.20"}).status_code
+        == 200
+    )
+
+
+def test_offline_intake_and_local_counsel_bypass_daily_paid_cap(monkeypatch):
+    from app.solver import analyze_case
+
+    monkeypatch.setattr(guard, "DAILY_PAID_CAP", 0)
+    case = get_all_cases()[0]
+    res_off = client.post(
+        "/api/extract",
+        headers={"X-Forwarded-For": "198.51.100.5"},
+        json={
+            "case": case.model_dump(),
+            "author_name": "Judge",
+            "statement_text": "At 20:14:55 I stood at Harbor Pharmacy Entrance and saw the Silver Sedan in First Metro Bank North Alley.",
+            "preferred_provider": "offline",
+        },
+    )
+    assert res_off.status_code == 200
+
+    rep = analyze_case(case)
+    res_local_brief = client.post(
+        "/api/cross-examine",
+        headers={"X-Forwarded-For": "198.51.100.5"},
+        json={"report": rep.model_dump(), "claim_id": rep.briefs[0].id, "enhance": False},
+    )
+    assert res_local_brief.status_code == 200
+
+    # Paid request is still properly gated by the daily cap.
+    res_paid = client.post(
+        "/api/cross-examine",
+        headers={"X-Forwarded-For": "198.51.100.6"},
+        json={"report": rep.model_dump(), "claim_id": rep.briefs[0].id, "enhance": True},
+    )
+    assert res_paid.status_code == 429

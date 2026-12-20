@@ -45,7 +45,7 @@ After=network.target
 [Service]
 User=chronotrace
 WorkingDirectory=$APP/src/backend
-ExecStart=$APP/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --workers 2
+ExecStart=$APP/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --workers 2 --proxy-headers --forwarded-allow-ips=127.0.0.1
 Restart=always
 RestartSec=3
 
