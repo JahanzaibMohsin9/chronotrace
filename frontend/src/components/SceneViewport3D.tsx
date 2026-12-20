@@ -1,6 +1,7 @@
 "use client"
+import type {Views} from '@/lib/exhibit'
 import {direction,frustum,reachability,viewshed} from '@/lib/fields'
-import {useEffect,useRef,useState} from 'react'
+import {useImperativeHandle,useEffect,useRef,useState} from 'react'
 import {Focus,ScanLine,Eye,Tags,Maximize2,Orbit,Map as MapIcon,ChevronLeft,ChevronRight, Gauge, Radar} from 'lucide-react'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -10,6 +11,7 @@ import {castSightlineLiveClient} from '@/lib/raycastClient'
 import type {AnalysisReport,ForensicCase,KinematicProof,Vec3} from '@/lib/types'
 
 interface Props{
+ captureRef:React.Ref<()=>Views>
  tour:number|null
  caseData:ForensicCase
  report:AnalysisReport|null
@@ -184,12 +186,55 @@ function makeEngine(host:HTMLDivElement,tags:HTMLDivElement,pip:HTMLButtonElemen
  }
  }
  raf=requestAnimationFrame(draw)
- return {sync,dispose(){cancelAnimationFrame(raf);observer.disconnect();canvas.removeEventListener('click',pick);controls.dispose();release();renderer.dispose();canvas.remove()}}
+ function capture(){
+ const views:Views[]=[]
+ if(!model||!state)return views
+ const shot=cam.clone()
+ const b=data.bounds
+ const span=Math.max((b.max_x-b.min_x)/shot.aspect,b.max_z-b.min_z,...data.obstacles.map(o=>o.size.height*1.4))
+ const t=state.currentTimeSec
+ const current=model
+ function record(title:string,time:number){
+ renderer.setViewport(0,0,width,height);renderer.render(scene,shot)
+ views.push({title,time,image:canvas.toDataURL('image/jpeg',.91)})
+ }
+ function prepare(time:number,pov?:typeof rays[number]){
+ for(const [id,body] of current.bodies){body.root.visible=id!==pov?.actor;body.move(time)}
+ for(const r of rays){
+ r.group.visible=!pov||pov===r;r.eye.visible=r.line.visible=!pov;r.update(time,.5)
+ if(r.actor&&data.claims.find(q=>q.id===r.p.claim_id)?.observer_pos_override)
+ current.bodies.get(r.actor)?.root.position.set(r.a.x,r.a.y-1.65,r.a.z)
+ }
+ }
+ try{
+ route.visible=false
+ if(field)field.group.visible=false
+ prepare(t);model.xray(false)
+ shot.position.set(0,span*1.42,.01);shot.lookAt(0,0,0);record("Plan",t)
+ shot.position.set(-.46*span,span,span);shot.lookAt(0,1,0);model.xray(true);record("X-ray",t);model.xray(false)
+ const r=rays.find(r=>r.p.claim_id===state.focus)??rays[0]
+ if(r){
+ if(!field){field=viewshed(renderer,data,model);scene.add(field.group)}
+ field.group.visible=true;field.update(t,r.a,data.claims.find(q=>q.id===r.p.claim_id)?.camera)
+ record("Viewshed · "+r.p.source_name,t);field.group.visible=false
+ }
+ for(const v of rays){
+ if(v.p.status==='CLEAR'&&v.p.plausible&&!state.report?.maxsat.minimal_correction_set.includes(v.p.claim_id))continue
+ const sensor=data.claims.find(q=>q.id===v.p.claim_id)?.camera
+ prepare(v.p.t_eval_sec,v);shot.position.copy(v.a)
+ shot.lookAt(sensor?v.a.clone().add(direction(sensor)):v.b)
+ record("Eye view · "+v.p.source_name,v.p.t_eval_sec)
+ }
+ }finally{route.visible=true;model.xray(previousX);prepare(t)}
+ return views
+ }
+ return {sync,capture,dispose(){cancelAnimationFrame(raf);observer.disconnect();canvas.removeEventListener('click',pick);controls.dispose();release();renderer.dispose();canvas.remove()}}
 }
 
 export default function SceneViewport3D(props:Props){
  const host=useRef<HTMLDivElement>(null),tags=useRef<HTMLDivElement>(null),pip=useRef<HTMLButtonElement>(null)
  const engine=useRef<ReturnType<typeof makeEngine>|null>(null)
+ useImperativeHandle(props.captureRef,()=>()=>engine.current?.capture()??[],[])
  const [shed,setShed]=useState(false)
  const [index,setIndex]=useState<number|null>(null),[labelsOn,setLabels]=useState(true),[top,setTop]=useState(false),[reset,setReset]=useState(0),[eco,setEco]=useState(false)
  const {caseData:c,povClaimId:pov,report,currentTimeSec:t}=props

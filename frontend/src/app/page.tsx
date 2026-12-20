@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import {exhibit,type Views} from "@/lib/exhibit"
 import SceneBuilder,{place,type Placement} from '@/components/SceneBuilder'
 import {Blocks,Clapperboard,Undo2} from 'lucide-react'
 import HeaderBar from "@/components/HeaderBar";
@@ -260,26 +261,12 @@ export default function ChronoTraceStudioPage() {
     setIsPlaying(false);setPovClaimId(proof.claim_id);setRight(false);
   };
 
+  const captureRef=useRef<()=>Views>(null)
   const handleExportDossier = () => {
-    if (!activeCase || !report) return;
-    const bundle = {
-      exported_at: new Date().toISOString(),
-      tool: "ChronoTrace Formal Forensic Proof Dossier",
-      case_id: activeCase.id,
-      case_title: activeCase.title,
-      report,
-      claims: activeCase.claims,
-    };
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `chronotrace-proof-${activeCase.id}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+    if(!activeCase||!report||!captureRef.current||analyzing||apiError)return
+    try{exhibit(activeCase,report,captureRef.current,!!original)}
+    catch(e){setApiError(String(e))}
+  }
 
   if (loading) {
     return (
@@ -340,7 +327,7 @@ export default function ChronoTraceStudioPage() {
         }}><Clapperboard/>{tour===null?"Director":tour<7?"01  ·  Harbor Street":tour<14?"02  ·  David’s sightline":tour<26?"03  ·  Truck crossing":"04  ·  Marcus’s route"}{directing&&'  ×'}</button>}
         {original&&<button className="glass studio-btn" onClick={()=>{setActiveCase(original);scheduleAnalysis(original);setOriginal(null);setPovClaimId(null)}}><Undo2/>End simulation</button>}
         </div>
-        <SceneViewport3D tour={tour}
+        <SceneViewport3D captureRef={captureRef} tour={tour}
               caseData={activeCase}
               report={report}
               currentTimeSec={replayTime}
