@@ -16,9 +16,11 @@ frontend/.next/
 frontend/out/
 *.log
 
-# OS
+# OS & tool caches
 .DS_Store
 Thumbs.db
+.ruff_cache/
+backend/.ruff_cache/
 
 # Build artifacts
 frontend/build/
