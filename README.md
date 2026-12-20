@@ -1,13 +1,27 @@
 # ChronoTrace
 
-Cross-examine witness statements in 3D with formal Z3 proofs, GPU viewsheds, and real OpenStreetMap cities.
+Test witness statements against the physics of the scene. ChronoTrace rebuilds an incident in 3D, traces every sightline through buildings and passing traffic, checks every travel time, and uses the Z3 solver to prove which statements cannot all be true.
 
-![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS-2026-7356ed)
-![50+ Automated Benchmarks](https://img.shields.io/badge/Automated_benchmarks-54%2F54-007c66)
-![0% Control False Positives](https://img.shields.io/badge/Control_false_positives-0%25-007c66)
-![Z3 SMT/MaxSAT](https://img.shields.io/badge/Z3-SMT%2FMaxSAT-195fa1)
 [![Live demo](https://img.shields.io/badge/Live_demo-chronotrace.duckdns.org-007c66)](https://chronotrace.duckdns.org)
-![Video placeholder](https://img.shields.io/badge/Video-pending-53657a)
+![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS-2026-7356ed)
+![Automated benchmarks](https://img.shields.io/badge/Automated_benchmarks-54%2F54-007c66)
+![Control false positives](https://img.shields.io/badge/Control_false_positives-0%25-007c66)
+![Tests](https://img.shields.io/badge/Tests-106_passing-007c66)
+![Z3 SMT/MaxSAT](https://img.shields.io/badge/Z3-SMT%2FMaxSAT-195fa1)
+
+![Harbor Street reconstruction with sightlines, CCTV feed and the case timeline](docs/screenshots/overview.jpg)
+
+## Why it matters
+
+Eyewitness misidentification played a role in about 69% of the US wrongful convictions later overturned by DNA evidence ([Innocence Project](https://innocenceproject.org/eyewitness-identification-reform/)). Honest witnesses still misjudge what they could see, where they stood and when. Checking that by hand means site visits, scale drawings and stopwatch arithmetic, and it rarely happens before a statement is relied on.
+
+ChronoTrace gives investigators, defence teams and journalists that check in minutes. It reads a statement, places each claim in space and time, and tests it against the scene. Each finding names the wall or vehicle in the way, the distance and the seconds that do not add up. The solver decides what conflicts. The AI only reads the statements, and every claim keeps the exact quote it came from.
+
+| Through the witness's eyes | A truck crosses the sightline |
+| --- | --- |
+| ![The view from a witness position, with the warehouse blocking the crossing](docs/screenshots/witness-eye.jpg) | ![A moving truck intercepting a witness sightline](docs/screenshots/moving-obstruction.jpg) |
+| **Real cities from OpenStreetMap** | **A statement read by AI, checked by the solver** |
+| ![Times Square rebuilt from OpenStreetMap with findings](docs/screenshots/real-city.jpg) | ![A new statement streamed through the four intake stages](docs/screenshots/ai-intake.jpg) |
 
 ## A 35-second case review
 
@@ -86,7 +100,16 @@ flowchart LR
 
 Open **Benchmark** or call `GET /api/benchmark`. The suite includes all 17 Times Square and 56 Shibuya buildings, an extruded floorplan and a three-stop schedule where every pair fits but the joint constraints fail. The five extraction fixtures check scene IDs, timing, uncertainty and quote provenance. These curated results measure regression behavior only.
 
-Run `.\.venv\Scripts\python.exe -m pytest -v` in `backend` for API, SMT replay and 12-thread checks. In `frontend`, run `npx tsc --noEmit`, `npx eslint src` and `npm run build`.
+![The benchmark panel with 54 of 54 scenarios passing](docs/screenshots/benchmark.jpg)
+
+Two test suites back the benchmark, and CI runs both on every push.
+
+| Suite | Tests | What it checks |
+| --- | ---: | --- |
+| Backend (`pytest`) | 61 | Proof invariants on all 7 scenes: the correction set restores consistency, wider time windows never add travel conflicts, results are deterministic. Also API contracts, rate limits, input caps, SMT replay, clock parsing and 12-thread analysis. |
+| Studio (`vitest`) | 45 | The browser raycaster against 428 rays cast by the backend, the Director script, map framing, log import validation, and API error and stream handling. |
+
+Run `.\.venv\Scripts\python.exe -m pytest` in `backend`. In `frontend`, run `npm test`, `npx tsc --noEmit`, `npx eslint src` and `npm run build`. After changing scenes or geometry, refresh the studio fixtures with `.\.venv\Scripts\python.exe -m scripts.export_frontend_fixtures` in `backend`.
 
 ## Review boundaries and responsible AI
 
@@ -102,4 +125,4 @@ The live demo runs on one Ubuntu 24.04 VM. [deploy/setup-vm.sh](deploy/setup-vm.
 
 Use [render.yaml](render.yaml) as a Render Blueprint. The [API container](backend/Dockerfile) listens on `PORT` (default 8010) and exposes `/api/health`. For Fly.io, use `backend` as the Docker build context and match the internal port. Set `ALLOWED_ORIGINS` to a comma-separated list of exact studio origins without trailing slashes.
 
-Set Vercel’s project root to `frontend` and define `NEXT_PUBLIC_API_URL` as the API origin before building. The studio retries cold starts. Keep `OPENAI_API_KEY` and `DEEPSEEK_API_KEY` in backend secrets or local `backend/.env`. Both are optional. The demo API has no authentication. Restrict access before enabling paid services or handling sensitive inputs.
+Set Vercel’s project root to `frontend` and define `NEXT_PUBLIC_API_URL` as the API origin before building. The studio retries cold starts. Keep `OPENAI_API_KEY` and `DEEPSEEK_API_KEY` in backend secrets or local `backend/.env`. Both are optional. The demo API has no authentication. Per-client rate limits protect the AI endpoints (6 intakes a minute, by default), and a shared daily cap of 300 paid calls keeps costs bounded. Statements are capped at 4,000 characters and uploads at 6 MB. Adjust the limits with `RATE_INTAKE_PER_MIN`, `RATE_COUNSEL_PER_MIN`, `RATE_SCENE_PER_MIN`, `RATE_BENCHMARK_PER_MIN` and `PAID_DAILY_CAP`. Restrict access before handling sensitive inputs.
