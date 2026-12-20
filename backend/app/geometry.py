@@ -300,9 +300,10 @@ def evaluate_observation_claim(
     tgt_lm = lm_map.get(claim.landmark_id)
     tgt_actor = actor_map.get(claim.actor_id)
 
-    if obs_lm is None or tgt_lm is None:
+    if tgt_lm is None or (obs_lm is None and not claim.camera and not claim.observer_pos_override):
         return None
 
+    viewpoint = obs_lm.name if obs_lm and not (claim.camera or claim.observer_pos_override) else claim.source_name
     if claim.camera:
         origin = claim.camera.position
     elif claim.observer_pos_override is not None:
@@ -411,7 +412,7 @@ def evaluate_observation_claim(
     target_actor_name = tgt_actor.name if tgt_actor else claim.actor_id
     if primary["status"] == "BLOCKED_STATIC":
         explanation = (
-            f"From {obs_lm.name} (eye Y={origin.y:.2f}m) "
+            f"From {viewpoint} (eye Y={origin.y:.2f}m) "
             f"to {target_actor_name} at {tgt_lm.name} ({ray_len:.1f}m away), 3D ray hits "
             f"{primary['occluder_name']} ({primary['occluder_height_m']:.1f}m tall) at {primary['hit_distance_m']:.1f}m "
             f"({abs(primary['clearance_margin_m'] or 0.0):.2f}m below roofline)."
@@ -420,7 +421,7 @@ def evaluate_observation_claim(
         explanation = (
             f"At T+{t_eval:.0f}s, "
             f"{primary['occluder_name']} ({primary['occluder_height_m']:.1f}m tall) passes directly across "
-            f"the sightline at {primary['hit_distance_m']:.1f}m from {obs_lm.name}, blocking view of "
+            f"the sightline at {primary['hit_distance_m']:.1f}m from {viewpoint}, blocking view of "
             f"{target_actor_name} at {tgt_lm.name}."
         )
     else:
@@ -431,7 +432,7 @@ def evaluate_observation_claim(
         )
         explanation = (
             f"Unobstructed {ray_len:.1f}m optical corridor from "
-            f"{obs_lm.name} (eye Y={origin.y:.2f}m) to {target_actor_name} at {tgt_lm.name}{clr}."
+            f"{viewpoint} (eye Y={origin.y:.2f}m) to {target_actor_name} at {tgt_lm.name}{clr}."
         )
 
     plausible = in_frame = True
@@ -475,7 +476,7 @@ def evaluate_observation_claim(
         in_frame=in_frame, plausible=plausible, measurement=measurement, nearest_clear=nearest_clear,
         claim_id=claim.id,
         source_name=claim.source_name,
-        observer_landmark_name=obs_lm.name,
+        observer_landmark_name=viewpoint,
         target_actor_name=target_actor_name,
         target_landmark_name=tgt_lm.name,
         t_eval_sec=t_eval,

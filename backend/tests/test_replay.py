@@ -26,6 +26,7 @@ def test_certificate_and_counterfactuals():
 def test_sensor_cone_and_physical_assumptions():
     case = build_consistent_control_case()
     claim = case.claims[0]
+    claim.observer_landmark_id = None
     claim.camera = Camera(position=Vec3(x=0, y=1.65, z=14), yaw=180)
     assert not analyze_case(case).optical_proofs[0].in_frame
     claim.camera.yaw = 0
