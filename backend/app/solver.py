@@ -191,7 +191,9 @@ def analyze_case(
 
     lm_map = {lm.id: lm for lm in case.landmarks}
     actor_map = {a.id: a for a in case.actors}
-    active_claims = [c for c in case.claims if c.enabled]
+    enabled_claims = [c for c in case.claims if c.enabled]
+    # Negations, directions, hearsay and unusable times are recorded, not tested.
+    active_claims = [c for c in enabled_claims if not c.untested_reason]
 
     # 1. Optical 3D Raycasting Proofs for all observation claims
     optical_proofs: list[RayHitProof] = []
@@ -208,8 +210,13 @@ def analyze_case(
                 elif proof.status == "BLOCKED_STATIC":
                     optically_falsified_ids.add(claim.id)
                 elif proof.status == "BLOCKED_DYNAMIC":
-                    # Falsified if blocked at the claimed instant and obstructed across at least 40% of its claimed window
-                    if proof.window_clear_ratio <= 0.6:
+                    # The claim can still be true if the view opens at any moment
+                    # inside its own time window.
+                    opens = proof.nearest_clear
+                    if (
+                        opens is None
+                        or abs(opens - claim.t_center_sec) > claim.uncertainty_sec + 1e-9
+                    ):
                         optically_falsified_ids.add(claim.id)
 
     if progress:
@@ -415,10 +422,10 @@ def analyze_case(
                 total_claims=total_c,
                 contradicted_claims=bad_c,
                 in_minimal_correction_set=bad_c > 0,
-                reliability_score=score,
+                retained_pct=score,
             )
         )
-    source_credibility.sort(key=lambda s: (s.reliability_score, s.source_name))
+    source_credibility.sort(key=lambda s: (s.retained_pct, s.source_name))
 
     global_status = (
         "CONTRADICTION_UNSAT"
@@ -449,7 +456,7 @@ def analyze_case(
             note=note,
             verbatim_quote=c.verbatim_quote,
         )
-        for c in active_claims
+        for c in enabled_claims
         for note in c.ambiguity_notes
     ]
 

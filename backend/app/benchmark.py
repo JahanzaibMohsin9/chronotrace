@@ -152,6 +152,7 @@ def _make_benchmark_cases() -> list[tuple[str, str, str, str, str, ForensicCase]
     # 17. Truck shifted slightly off-center (x=-21.0 at T+255s) still clips ray
     c17 = build_harbor_street_case()
     c17.claims = [copy.deepcopy(next(c for c in c17.claims if c.id == "C4"))]
+    c17.claims[0].uncertainty_sec = 0.5  # The view opens 0.9 s later, so a wider window is consistent.
     c17.dynamic_occluders[0].keyframes[2].x = -20.5
     cases.append(("B17", "Edge-Clipping Delivery Truck Rear Bumper Occlusion", "dynamic_optical", "CONTRADICTION_UNSAT", "optical_dynamic", c17))
 

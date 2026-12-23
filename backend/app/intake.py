@@ -46,6 +46,13 @@ async def events(req: ExtractStatementRequest):
                     grounded = True
 
             result = extract_witness_statement(req, progress=ground)
+            if req.review:
+                emit(
+                    3,
+                    f"{len(result.extracted_claims)} extracted · {result.model_used}",
+                    result=result.model_dump(),
+                )
+                return
             emit(3, f"{len(result.extracted_claims)} extracted · {result.model_used}")
             c = c.model_copy(
                 update={

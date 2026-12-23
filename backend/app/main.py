@@ -98,7 +98,7 @@ def raycast_live(req: LiveRaycastRequest):
     """Evaluate all enabled observation sightlines at a scrubbed timestamp t_eval_sec."""
     proofs: list[RayHitProof] = []
     for claim in req.case.claims:
-        if claim.enabled and claim.claim_type == "observation":
+        if claim.enabled and not claim.untested_reason and claim.claim_type == "observation":
             res = evaluate_observation_claim(req.case, claim, t_override=req.t_eval_sec)
             if res is not None:
                 proofs.append(res)

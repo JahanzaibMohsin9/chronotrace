@@ -284,7 +284,7 @@ def build_harbor_street_case() -> ForensicCase:
             source_type="witness",
             submitted_label="20:14:15 Dynamic Sightline Claim",
             raw_text=(
-                "At exactly 20:14:15 (±2s) I was seated at Corner Café Patio looking across Harbor Street. "
+                "At exactly 20:14:15 (±1s) I was seated at Corner Café Patio looking across Harbor Street. "
                 "I had a completely unobstructed view of the Silver Sedan stopped at Harbor & 4th South Crosswalk "
                 "and read every digit of its rear plate."
             ),
@@ -360,7 +360,7 @@ def build_harbor_street_case() -> ForensicCase:
             quote_span=(18, 181),
             confidence=0.92,
         ),
-        # Priya Nair claims unobstructed view at T=255s (±2s) from Corner Cafe Patio to Harbor Crosswalk -> BLOCKED BY MOVING DELIVERY TRUCK!
+        # Priya Nair claims unobstructed view at T=255s (±1s) from Corner Cafe Patio to Harbor Crosswalk -> BLOCKED BY MOVING DELIVERY TRUCK!
         Claim(
             id="C4", check="plate", night=True,
             source_id="DOC_PRIYA",
@@ -372,9 +372,9 @@ def build_harbor_street_case() -> ForensicCase:
             observer_landmark_id="LM_CAFE_PATIO",
             landmark_id="LM_HARBOR_CROSSWALK",
             t_center_sec=255.0,
-            uncertainty_sec=2.0,
+            uncertainty_sec=1.0,
             transport_mode="walk",
-            verbatim_quote="At exactly 20:14:15 (±2s) I was seated at Corner Café Patio looking across Harbor Street. I had a completely unobstructed view of the Silver Sedan stopped at Harbor & 4th South Crosswalk",
+            verbatim_quote="At exactly 20:14:15 (±1s) I was seated at Corner Café Patio looking across Harbor Street. I had a completely unobstructed view of the Silver Sedan stopped at Harbor & 4th South Crosswalk",
             quote_verified=True,
             quote_span=(0, 185),
             confidence=0.91,
@@ -446,6 +446,7 @@ def build_harbor_street_case() -> ForensicCase:
             "At 20:14:55 I was at Harbor Pharmacy Entrance and watched the Silver Sedan in First Metro Bank North Alley.",
             "Marcus Vance walked from Corner Café Patio at 20:10:00 to Civic Parking Garage East Gate by 20:10:30.",
             "From Clocktower Lofts 2F Balcony at 20:14:15 I saw the Silver Sedan at Harbor & 4th South Crosswalk.",
+            "At 20:14:55 I was at Harbor Pharmacy Entrance and I did not see the Silver Sedan in First Metro Bank North Alley.",
         ],
     )
 

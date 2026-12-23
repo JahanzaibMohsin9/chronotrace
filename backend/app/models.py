@@ -107,6 +107,20 @@ class Claim(BaseModel):
     max_speed_override_mps: Optional[float] = None
     verbatim_quote: str = ""
     quote_verified: bool = False
+    # Where the quote was found: the submitted text, or the AI's reading of a photo.
+    quote_source: Literal["statement", "transcription"] = "statement"
+    # Set when the words cannot support a physical test. The claim stays on the
+    # record, but the ray tests and the solver skip it until a person changes it.
+    untested_reason: Literal[
+        "",
+        "negated",
+        "direction",
+        "hearsay",
+        "not_named",
+        "no_time",
+        "outside_case",
+        "quote_missing",
+    ] = ""
     quote_span: Optional[tuple[int, int]] = None
     ambiguity_notes: list[str] = Field(default_factory=list)
     confidence: float = 0.9
@@ -227,7 +241,7 @@ class SourceCredibility(BaseModel):
     total_claims: int
     contradicted_claims: int
     in_minimal_correction_set: bool
-    reliability_score: float  # 0 to 100
+    retained_pct: float  # share of this source's claims kept, 0 to 100
 
 
 class MaxSATResult(BaseModel):
@@ -251,6 +265,8 @@ class Brief(BaseModel):
     id: str
     fact: str
     questions: tuple[str, str]
+    # The measured fact behind each AI-written question.
+    basis: list[str] = Field(default_factory=list)
     provider: str = "deterministic"
 
 
@@ -292,6 +308,8 @@ class ExtractStatementRequest(BaseModel):
     # Optional photo of a handwritten note or floorplan for vision extraction.
     image_base64: Optional[str] = Field(None, max_length=MAX_IMAGE_CHARS)
     preferred_provider: Literal["auto", "openai", "deepseek", "offline"] = "auto"
+    # Intake only: stop after extraction so a person can check the claims first.
+    review: bool = False
 
 
 class ExtractStatementResponse(BaseModel):
@@ -316,7 +334,27 @@ class BenchmarkCaseResult(BaseModel):
     detail: str
 
 
+class ExtractionScore(BaseModel):
+    model: str
+    statements: int
+    statements_correct: int
+    claims_expected: int
+    claims_found: int
+    claims_correct: int
+    untested_expected: int
+    untested_correct: int
+    wrongly_tested: int
+    quotes_verified: int
+
+
+class ExtractionEvaluation(BaseModel):
+    recorded_on: str
+    note: str
+    scores: list[ExtractionScore]
+
+
 class BenchmarkSuiteReport(BaseModel):
+    extraction_evaluation: Optional[ExtractionEvaluation] = None
     control_count: int
     extraction_passed: int
     extraction_total: int

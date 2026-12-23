@@ -462,11 +462,15 @@ def evaluate_observation_claim(
         plausible = level >= claim.ambient_db
         measurement = (f"Sound delay {ray_len / 343:.3f} s · {level:.1f} dB vs {claim.ambient_db:g} dB ambient. "
                        f"{claim.source_db:g} dB at 1 m, {walls} barrier(s) × {claim.loss_per_wall_db:g} dB.")
-    elif primary["status"] == "BLOCKED_DYNAMIC" and plausible:
-        for tenth in range(1, 301):
+    elif primary["status"] == "BLOCKED_DYNAMIC" and plausible and cast_sightline_at_t(
+            origin, target, case.obstacles, [], t_eval)["status"] == "CLEAR":
+        # Fixed obstacles never move, so only the vehicles need checking over time.
+        # Search the whole claimed window, and at least 30 s either side.
+        reach = math.ceil(max(30.0, claim.uncertainty_sec) * 10)
+        for tenth in range(1, reach + 1):
             for ts in (t_eval - tenth/10, t_eval + tenth/10):
                 if 0 <= ts <= case.duration_sec and cast_sightline_at_t(
-                        origin, target, case.obstacles, case.dynamic_occluders, ts)["status"] == "CLEAR":
+                        origin, target, [], case.dynamic_occluders, ts)["status"] == "CLEAR":
                     nearest_clear = ts
                     break
             if nearest_clear is not None:
