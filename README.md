@@ -1,6 +1,6 @@
 # ChronoTrace
 
-Test witness statements against the physics of the scene. ChronoTrace rebuilds an incident in 3D, traces every sightline through buildings and passing traffic, checks every travel time, and uses the Z3 solver to prove which statements cannot all be true.
+Test witness statements against the physics of the scene. ChronoTrace rebuilds an incident in 3D, traces every sightline through buildings and passing traffic, checks every travel time, and shows which statements cannot all be true in that scene. Ray tests find the blocked views. The Z3 solver checks the timing and finds the smallest set of claims to review.
 
 [![Live demo](https://img.shields.io/badge/Live_demo-chronotrace.duckdns.org-007c66)](https://chronotrace.duckdns.org)
 [![Demo video](https://img.shields.io/badge/Demo_video-YouTube-c4302b)](https://youtu.be/T7tgdG8Zj0c)
@@ -8,7 +8,7 @@ Test witness statements against the physics of the scene. ChronoTrace rebuilds a
 [![License: MIT](https://img.shields.io/badge/License-MIT-195fa1)](LICENSE)
 ![Automated benchmarks](https://img.shields.io/badge/Automated_benchmarks-54%2F54-007c66)
 ![Control false positives](https://img.shields.io/badge/Control_false_positives-0%25-007c66)
-![Tests](https://img.shields.io/badge/Tests-108_passing-007c66)
+![Tests](https://img.shields.io/badge/Tests-156_passing-007c66)
 ![Z3 SMT/MaxSAT](https://img.shields.io/badge/Z3-SMT%2FMaxSAT-195fa1)
 
 ![Harbor Street reconstruction with sightlines, CCTV feed and the case timeline](docs/screenshots/overview.jpg)
@@ -19,13 +19,13 @@ Test witness statements against the physics of the scene. ChronoTrace rebuilds a
 
 Eyewitness misidentification played a role in about 69% of the US wrongful convictions later overturned by DNA evidence ([Innocence Project](https://innocenceproject.org/eyewitness-identification-reform/)). Honest witnesses still misjudge what they could see, where they stood and when. Checking that by hand means site visits, scale drawings and stopwatch arithmetic, and it rarely happens before a statement is relied on.
 
-ChronoTrace gives investigators, defence teams and journalists that check in minutes. It reads a statement, places each claim in space and time, and tests it against the scene. Each finding names the wall or vehicle in the way, the distance and the seconds that do not add up. The solver decides what conflicts. The AI only reads the statements, and every claim keeps the exact quote it came from.
+ChronoTrace gives investigators, defence teams and journalists that check in minutes. It reads a statement, places each claim in space and time, and tests it against the scene. Each finding names the wall or vehicle in the way, the distance and the seconds that do not add up. AI reads the statement, a person confirms what it understood, and only then do geometry and the solver test it. The AI never decides what conflicts. Every quote is checked against the original text, and a claim whose quote is not there is not tested.
 
 | Through the witness's eyes | A truck crosses the sightline |
 | --- | --- |
 | ![The view from a witness position, with the warehouse blocking the crossing](docs/screenshots/witness-eye.jpg) | ![A moving truck intercepting a witness sightline](docs/screenshots/moving-obstruction.jpg) |
-| **Real cities from OpenStreetMap** | **A statement read by AI, checked by the solver** |
-| ![Times Square rebuilt from OpenStreetMap with findings](docs/screenshots/real-city.jpg) | ![A new statement streamed through the four intake stages](docs/screenshots/ai-intake.jpg) |
+| **Real cities from OpenStreetMap** | **A person confirms what the AI understood** |
+| ![Times Square rebuilt from OpenStreetMap with findings](docs/screenshots/real-city.jpg) | ![The review step, showing a claim, its quote and the choice to test or only record it](docs/screenshots/ai-intake.jpg) |
 
 ## A 35-second case review
 
@@ -48,6 +48,20 @@ Use PowerShell 7 with Python 3.12, Node.js 22 and npm on PATH. Run one command p
 
 Open [the studio](http://localhost:3000) or [the API explorer](http://127.0.0.1:8010/docs). Once dependencies are installed, the built-in cases, cached maps, sample floorplan, local text parser, proofs and PDF export work without keys or external data services. Use a WebGL 2 browser. **Lower resolution** bypasses bloom and shadows.
 
+## Not everything a witness says is testable
+
+Treating every sentence as a sighting would accuse honest people. ChronoTrace records these but does not test them, and says why:
+
+| The words | What happens |
+| --- | --- |
+| "I did **not** see the sedan" | Recorded. Not seeing something contradicts nothing. |
+| "He was walking **toward** the garage" | Recorded. A direction is not a position. |
+| "**Omar told me** Marcus was there" | Recorded. The speaker did not see it. |
+| "**Someone** was at the café" | Recorded. The statement never says who. |
+| No time, or a time outside the case | Recorded until a person sets a time. |
+
+A sighting is flagged only when the view stays blocked for the whole time window the witness gave. If it opens at any moment inside that window, the witness gets the benefit of the doubt.
+
 ## Try a different question
 
 - **Could a guard hear the vault latch?** In Meridian Gallery, expand Tomas Bell’s latch finding. A 62 dB source reaches the desk at 8.5 dB against 40 dB ambient noise. Adjust wall loss and source level in **Evidence**.
@@ -66,7 +80,8 @@ keycard,ACT_MARCUS,25,LM_GARAGE_GATE,,
 ```mermaid
 flowchart LR
   A[Text or optional photo] --> B[Local parser or structured AI extraction]
-  B --> C[Quote spans and scene IDs]
+  B --> Q[Quotes checked against the original]
+  Q --> C[A person confirms or corrects each claim]
   D[GPS and keycard records] --> E
   C --> E[Claims in x, y, z and time]
   F[OSM polygons or floorplan] --> G[Scene geometry and moving occluders]
@@ -89,11 +104,27 @@ flowchart LR
 | Layer | Implementation |
 | --- | --- |
 | Studio | Next.js, React, TypeScript, Tailwind CSS and Three.js. One WebGL renderer handles the main view and scissored camera feed. |
-| Intake | FastAPI and Pydantic stream four stages over NDJSON. The trace reports UTC times, elapsed milliseconds, provider, model and estimated cost. |
+| Intake | FastAPI and Pydantic stream each stage over NDJSON. The studio pauses for a person to check the claims before anything is tested. The trace reports UTC times, elapsed milliseconds, provider, model and estimated cost. |
 | Geometry | Segment intersections with boxes and extruded polygons, interpolated vehicle poses, camera cones, sound and angular detail tests. |
 | Proof | A separate Z3 context per analysis, tracked assertions, pairwise and joint schedules, minimum clock adjustments and weighted evidence retention. |
 
 ## Verification
+
+### How well does the AI read statements?
+
+48 labelled statements across the three built-in cases cover plain sightings, several claims at once, denials, directions, second-hand accounts, vague and impossible times, strangers and instructions hidden in the text.
+
+| Reader | Statements fully correct | Claims correct | Tested but should not have been |
+| --- | ---: | ---: | ---: |
+| GPT-6 Luna (default) | 47 / 48 | 48 / 49 | 0 |
+| DeepSeek Flash (first fallback) | 46 / 48 | 49 / 49 | 1 |
+| Offline parser (no keys) | 38 / 48 | 40 / 49 | 1 |
+
+Recorded on 23 December 2026. A statement counts only when every claim, person, place, time and reason is right and nothing is added. The statements and labels were written for this project, so this shows how known difficulties are handled, not accuracy on real testimony. Model answers vary between runs: GPT-6 Luna scored 48 on an earlier run. In that run DeepSeek turned two unnamed strangers into a named suspect. That led to the rule that nobody is tested unless the statement names them, and the scores above include it. Mistakes that remain are the reason a person confirms every claim.
+
+The labels are in [statements.json](backend/app/evaluation/statements.json). Rerun with `.\.venv\Scripts\python.exe -m scripts.evaluate_extraction offline openai deepseek` in `backend`. The two AI readers cost about five US cents in total.
+
+### Geometry and solver
 
 | Regression check | Result |
 | --- | ---: |
@@ -102,24 +133,26 @@ flowchart LR
 | False positives among consistent controls | 0 / 19 (0.0%) |
 | Offline extraction fixtures | 5 / 5 |
 
-Open **Benchmark** or call `GET /api/benchmark`. The suite includes all 17 Times Square and 56 Shibuya buildings, an extruded floorplan and a three-stop schedule where every pair fits but the joint constraints fail. The five extraction fixtures check scene IDs, timing, uncertainty and quote provenance. These curated results measure regression behavior only.
+Open **Benchmark** or call `GET /api/benchmark`. The suite includes all 17 Times Square and 56 Shibuya buildings, an extruded floorplan and a three-stop schedule where every pair fits but the joint constraints fail. The five extraction fixtures check scene IDs, timing, uncertainty and quote provenance. These curated scenes measure regression behavior only.
 
 ![The benchmark panel with 54 of 54 scenarios passing](docs/screenshots/benchmark.jpg)
+
+### Automated tests
 
 Two test suites back the benchmark, and CI runs both on every push.
 
 | Suite | Tests | What it checks |
 | --- | ---: | --- |
-| Backend (`pytest`) | 63 | Proof invariants on all 7 scenes: the correction set restores consistency, wider time windows never add travel conflicts, results are deterministic. Also API contracts, forwarded-IP rate limits, offline cap bypass, input caps, SMT replay, clock parsing and 12-thread analysis. |
-| Studio (`vitest`) | 45 | The browser raycaster against 428 rays cast by the backend, the Director script, map framing, log import validation, and API error and stream handling. |
+| Backend (`pytest`) | 104 | Proof invariants on all 7 scenes: the correction set restores consistency, wider time windows never add travel conflicts, results are deterministic. Also API contracts, forwarded-IP rate limits, offline cap bypass, input caps, SMT replay, clock parsing and 12-thread analysis. The fairness tests cover denials, directions, second-hand accounts, missing times, views that open inside the window, invented quotes and the rules for AI-written questions. |
+| Studio (`vitest`) | 52 | The browser raycaster against 428 rays cast by the backend, the Director script, map framing, log import validation, the rules for confirming and correcting a claim, and API error and stream handling. |
 
 Run `.\.venv\Scripts\python.exe -m pytest` in `backend`. In `frontend`, run `npm test`, `npx tsc --noEmit`, `npx eslint src` and `npm run build`. After changing scenes or geometry, refresh the studio fixtures with `.\.venv\Scripts\python.exe -m scripts.export_frontend_fixtures` in `backend`.
 
 ## Review boundaries and responsible AI
 
-- **Evidence**. All incidents are fictional. Conclusions depend on the supplied map, positions and uncertainty. Weighted MaxSAT gives one correction set. A retention fraction does not measure truthfulness or establish guilt. Review original quotes, alternative explanations and the underlying data.
-- **Privacy**. Auto uses configured providers and falls back to the scene catalog. Select Offline for local typed statements. Online extraction can send statements, images and scene context to providers. Browser dictation may use a remote service. AI Counsel is opt-in. It selects reviewed follow-ups from the relevant proof and cannot rewrite facts or verdicts. The local brief remains available on failure.
-- **Sensors**. CCTV uses a circular cone. Detail thresholds are 5 arcminutes for plate characters and 20 for faces, doubled at night. Sound assumes 343 m/s, free-field spreading and configurable loss per static barrier. A dynamic hit at claim time is flagged if at least 40% of window samples are blocked.
+- **Evidence**. All incidents are fictional. Conclusions depend on the supplied map, positions and uncertainty. Weighted MaxSAT gives one correction set. It is a starting point for review, not a finding that someone lied. The share of claims kept per source does not measure truthfulness or establish guilt. Review original quotes, alternative explanations and the underlying data.
+- **Privacy**. Auto uses configured providers and falls back to the scene catalog. Select Offline for local typed statements. Online extraction can send statements, images and scene context to providers. Browser dictation may use a remote service. AI Counsel is opt-in. It writes two questions for a finding, each tied to one measured fact shown beneath it. A question is dropped if it uses a number or name that is not in the evidence, loaded wording, or terms a witness could not answer. It cannot change facts or verdicts, and the standard questions remain on failure.
+- **Sensors**. CCTV uses a circular cone. Detail thresholds are 5 arcminutes for plate characters and 20 for faces, doubled at night. Sound assumes 343 m/s, free-field spreading and configurable loss per static barrier. A passing vehicle is flagged only if the view never opens inside the claim window.
 - **Travel**. The planar eight-neighbor model smooths A* paths and accounts for landmark radii. Grid estimates may differ near corners. The overlay includes the smoothed midpoint for a pair and samples the ordered itinerary for a chain. Vertical travel between floors is outside the model. GPU viewsheds and intake’s radial preview illustrate visibility. The solver uses the individual ray tests.
 - **Maps**. Cached building and road extracts come from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL](https://opendatacommons.org/licenses/odbl/). Custom lookup uses Nominatim, Overpass and a map API fallback. Heights can be estimated from levels or default to 12 m. Single ways omit courtyard holes and complex relations. Review scale and openings before using a traced plan.
 
