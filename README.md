@@ -3,7 +3,7 @@
 Test witness statements against the physics of the scene. ChronoTrace rebuilds an incident in 3D, traces every sightline through buildings and passing traffic, checks every travel time, and shows which statements cannot all be true in that scene. Ray tests find the blocked views. The Z3 solver checks the timing and finds the smallest set of claims to review.
 
 [![Live demo](https://img.shields.io/badge/Live_demo-chronotrace.duckdns.org-007c66)](https://chronotrace.duckdns.org)
-[![Demo video](https://img.shields.io/badge/Demo_video-YouTube-c4302b)](https://youtu.be/T7tgdG8Zj0c)
+[![Demo video](https://img.shields.io/badge/Demo_video-YouTube-c4302b)](https://youtu.be/6hu1_QKn0Uk)
 ![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS-2026-7356ed)
 [![License: MIT](https://img.shields.io/badge/License-MIT-195fa1)](LICENSE)
 ![Automated benchmarks](https://img.shields.io/badge/Automated_benchmarks-54%2F54-007c66)
@@ -13,7 +13,7 @@ Test witness statements against the physics of the scene. ChronoTrace rebuilds a
 
 ![Harbor Street reconstruction with sightlines, CCTV feed and the case timeline](docs/screenshots/overview.jpg)
 
-**[Watch the 2-minute demo video](https://youtu.be/T7tgdG8Zj0c)**
+**[Watch the demo video (2:42)](https://youtu.be/6hu1_QKn0Uk)**
 
 ## Why it matters
 
