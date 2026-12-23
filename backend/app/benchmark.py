@@ -20,6 +20,7 @@ from .models import (
     Vec2,
     Vec3,
 )
+from .evaluation import recorded
 from .solver import analyze_case
 from .scenarios import additional_cases, extraction_score
 
@@ -305,6 +306,7 @@ def run_benchmark_suite() -> BenchmarkSuiteReport:
     total_rt = round((time.perf_counter() - t0) * 1000.0, 2)
 
     return BenchmarkSuiteReport(
+        extraction_evaluation=recorded(),
         control_count=control_total, extraction_passed=extracted, extraction_total=samples,
         total_cases=len(results),
         passed_cases=passed_count,

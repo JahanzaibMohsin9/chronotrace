@@ -15,6 +15,12 @@ const FOCUSABLE =
 // The suite is deterministic, so keep the last result across openings.
 let cachedReport: BenchmarkSuiteReport | null = null;
 
+const READERS: Record<string, string> = {
+  "gpt-6-luna": "GPT-6 Luna",
+  "deepseek-flash": "DeepSeek Flash",
+  "scene-catalog-parser-v1": "Offline parser",
+};
+
 /** Mount only while open. */
 export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
   const [data, setData] = useState<BenchmarkSuiteReport | null>(cachedReport);
@@ -242,7 +248,7 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
                     <tbody>
                       {data.extraction_evaluation.scores.map((s) => (
                         <tr key={s.model}>
-                          <td>{s.model}</td>
+                          <td>{READERS[s.model] ?? s.model}</td>
                           <td>
                             {s.statements_correct}/{s.statements}
                           </td>
@@ -257,8 +263,8 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
                   <p>
                     Recorded {data.extraction_evaluation.recorded_on}.{" "}
                     {data.extraction_evaluation.note} “Wrongly tested” counts
-                    words such as “I did not see it” that were tested as if they
-                    were a sighting.
+                    claims that should have been recorded only, or not made at
+                    all.
                   </p>
                 </section>
               )}

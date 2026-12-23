@@ -470,16 +470,12 @@ export default function WitnessDrawer({
                     "You check what it understood",
                   ].map((title, i) => {
                     const event = trace[i],
-                      next = trace[i + 1];
+                      waiting = i === 2 ? !accepted : !event;
                     return (
                       <li
                         key={title}
                         className={
-                          next || (event && accepted)
-                            ? "done"
-                            : event
-                              ? "running"
-                              : ""
+                          !waiting ? "done" : trace.length >= i ? "running" : ""
                         }
                       >
                         <strong>
@@ -490,8 +486,8 @@ export default function WitnessDrawer({
                             <time>{event.at.slice(11, 23)} UTC</time>
                             <small>
                               {event.detail}
-                              {next &&
-                                " · " + (next.ms - event.ms).toFixed(2) + " ms"}
+                              {i === 1 &&
+                                ` · ${((event.ms - trace[0].ms) / 1000).toFixed(1)} s`}
                             </small>
                           </>
                         )}

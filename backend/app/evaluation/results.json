@@ -1,0 +1,42 @@
+{
+  "recorded_on": "2026-12-23",
+  "note": "Statements and labels were written for this project, so this measures handling of known difficulties and not performance on real testimony. The first run led to one rule, applied to every AI reader: a person the statement never names is recorded but not tested.",
+  "scores": [
+    {
+      "model": "gpt-6-luna",
+      "statements": 48,
+      "statements_correct": 47,
+      "claims_expected": 49,
+      "claims_found": 49,
+      "claims_correct": 48,
+      "untested_expected": 18,
+      "untested_correct": 17,
+      "wrongly_tested": 0,
+      "quotes_verified": 49
+    },
+    {
+      "model": "deepseek-flash",
+      "statements": 48,
+      "statements_correct": 46,
+      "claims_expected": 49,
+      "claims_found": 51,
+      "claims_correct": 49,
+      "untested_expected": 18,
+      "untested_correct": 18,
+      "wrongly_tested": 1,
+      "quotes_verified": 51
+    },
+    {
+      "model": "scene-catalog-parser-v1",
+      "statements": 48,
+      "statements_correct": 38,
+      "claims_expected": 49,
+      "claims_found": 51,
+      "claims_correct": 40,
+      "untested_expected": 18,
+      "untested_correct": 15,
+      "wrongly_tested": 1,
+      "quotes_verified": 51
+    }
+  ]
+}
