@@ -13,7 +13,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 const description =
-  "Rebuild an incident in 3D and prove which witness statements cannot all be true. Sightlines are traced through buildings and traffic, travel times are checked with Z3, and AI turns statements into claims.";
+  "Rebuild an incident in 3D and see which witness statements cannot all be true there. Sightlines are traced through buildings and traffic, travel times are checked with Z3, and AI turns statements into claims.";
 
 export const metadata: Metadata = {
   // Absolute base for the preview image. Set NEXT_PUBLIC_SITE_URL when hosting elsewhere.

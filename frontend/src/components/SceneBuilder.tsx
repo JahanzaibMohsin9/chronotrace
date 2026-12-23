@@ -112,6 +112,8 @@ export function place(
       : undefined;
   const claim: Claim = {
     claim_type: "observation",
+    quote_source: "statement",
+    untested_reason: "",
     transport_mode: "walk",
     confidence: 1,
     is_hard_evidence: !!camera,

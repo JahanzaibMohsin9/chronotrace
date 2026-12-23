@@ -191,7 +191,9 @@ export default function TimelineScrubber({
                       "s";
                     return (
                       <div
-                        className="window"
+                        className={
+                          "window" + (q.untested_reason ? " recorded" : "")
+                        }
                         key={q.id}
                         style={position(
                           q.t_center_sec - q.uncertainty_sec,

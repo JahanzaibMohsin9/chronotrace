@@ -306,10 +306,7 @@ export default function ChronoTraceStudioPage() {
     );
   }
 
-  const handleAddExtracted = (
-    res: ExtractStatementResponse,
-    solved: AnalysisReport,
-  ) => {
+  const handleAddExtracted = (res: ExtractStatementResponse) => {
     if (!activeCase) return;
     const updated: ForensicCase = {
       ...activeCase,
@@ -318,14 +315,11 @@ export default function ChronoTraceStudioPage() {
     };
     setActiveCase(updated);
     if (res.extracted_claims.length > 0) {
-      setCurrentTimeSec(res.extracted_claims[0].t_center_sec);
+      const { t_center_sec: t } = res.extracted_claims[0];
+      setCurrentTimeSec(Math.max(0, Math.min(activeCase.duration_sec, t)));
     }
-    if (analysisTimerRef.current) clearTimeout(analysisTimerRef.current);
-    analysisAbortRef.current?.abort();
-    setReport(solved);
-    setApiError(null);
     setHighlightedKinematic(null);
-    setAnalyzing(false);
+    scheduleAnalysis(updated);
   };
 
   const handleRepositionWitnessPin = (claimId: string, pos: Vec3) => {

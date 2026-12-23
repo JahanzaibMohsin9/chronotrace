@@ -102,6 +102,7 @@ export async function extractStatementApi(
       statement_text: params.statementText,
       image_base64: params.imageBase64 ?? null,
       preferred_provider: params.preferredProvider,
+      review: true,
     }),
   });
   if (!stream.ok) throw await apiError(stream, "/api/intake");
@@ -118,12 +119,11 @@ export async function extractStatementApi(
     for (const line of lines) {
       const event = JSON.parse(line) as Stage & {
         result?: ExtractStatementResponse;
-        report?: AnalysisReport;
       };
-      const { stage, at, ms, detail, result, report } = event;
+      const { stage, at, ms, detail, result } = event;
       if (!stage) throw Error(detail);
       onStage({ stage, at, ms, detail });
-      if (result && report) return { result, report };
+      if (result) return result;
     }
   }
 }

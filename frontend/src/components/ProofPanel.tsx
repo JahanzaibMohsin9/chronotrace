@@ -41,6 +41,14 @@ export default function ProofPanel({
 }: Props) {
   if (!r) return <div className="p-4">Waiting for analysis</div>;
   const bad = r.global_status === "CONTRADICTION_UNSAT";
+  const untested = c.claims.filter(
+    (q) => q.enabled && q.untested_reason,
+  ).length;
+  // A vehicle in the way is no conflict if the view opens inside the window.
+  const opens = (p: RayHitProof) =>
+    p.plausible &&
+    p.status === "BLOCKED_DYNAMIC" &&
+    !r.maxsat.minimal_correction_set.includes(p.claim_id);
   return (
     <div className="findings" aria-busy={analyzing}>
       <div className={"verdict " + (bad ? "bad" : "good")}>
@@ -51,9 +59,10 @@ export default function ProofPanel({
         <code>Z3 {bad ? "UNSAT" : "SAT"}</code>
       </div>
       <p>
-        {r.total_claims_evaluated} active claims ·{" "}
-        {r.maxsat.minimal_correction_set.length} flagged · {r.solver_runtime_ms}{" "}
-        ms
+        {r.total_claims_evaluated} claims tested ·{" "}
+        {r.maxsat.minimal_correction_set.length} to review ·{" "}
+        {r.solver_runtime_ms} ms
+        {untested > 0 && ` · ${untested} recorded, not tested`}
       </p>
       {!!r.optical_proofs.length && (
         <h3>
@@ -69,6 +78,7 @@ export default function ProofPanel({
               className={
                 p.plausible &&
                 (p.status === "CLEAR" ||
+                  opens(p) ||
                   c.claims.find((q) => q.id === p.claim_id)?.check === "sound")
                   ? "good"
                   : "bad"
@@ -83,8 +93,10 @@ export default function ProofPanel({
                     : p.status === "CLEAR"
                       ? "Clear"
                       : p.status === "BLOCKED_STATIC"
-                        ? "Static hit"
-                        : "Moving hit"}
+                        ? "View blocked"
+                        : opens(p)
+                          ? "Opens in window"
+                          : "Vehicle in the way"}
             </span>
           </summary>
           {p.measurement && <p>{p.measurement}</p>}
@@ -184,19 +196,24 @@ export default function ProofPanel({
         );
       })}
       <h3>
-        <Scale /> Weighted MaxSAT
+        <Scale /> Smallest set to review
       </h3>
       <details>
         <summary>
           <ChevronRight />
-          Source credibility
+          Claims kept by source
         </summary>
         <p>{r.maxsat.summary}</p>
         {r.maxsat.source_credibility.map((s) => (
           <p key={s.source_id}>
-            {s.source_name} · {s.reliability_score}% retained
+            {s.source_name} · {s.total_claims - s.contradicted_claims} of{" "}
+            {s.total_claims} kept
           </p>
         ))}
+        <p>
+          Z3 finds the smallest set of claims to set aside so the rest fit
+          together. Being in that set does not mean a person is lying.
+        </p>
       </details>
       {r.ambiguity_alerts.map((a, i) => (
         <p key={i}>
@@ -230,8 +247,11 @@ function Examination({ id, report }: { id: string; report: AnalysisReport }) {
       <strong>Cross-Examination Brief</strong>
       <p>{base.fact}</p>
       <ol>
-        {brief.questions.map((q) => (
-          <li key={q}>{q}</li>
+        {brief.questions.map((q, i) => (
+          <li key={q}>
+            {q}
+            {brief.basis?.[i] && <small>Based on: {brief.basis[i]}</small>}
+          </li>
         ))}
       </ol>
       <button
@@ -247,13 +267,15 @@ function Examination({ id, report }: { id: string; report: AnalysisReport }) {
         }}
       >
         {active?.pending
-          ? "Reviewing proof…"
+          ? "Writing questions…"
           : brief.provider !== "deterministic"
-            ? `AI Counsel · ${brief.provider}`
-            : "Enhance with AI Counsel (gpt-6-luna)"}
+            ? `Written by ${brief.provider} · checked against the facts`
+            : "Write questions for this case with AI"}
       </button>
       {active && !active.pending && brief.provider === "deterministic" && (
-        <p role="status">AI unavailable. Showing the local brief.</p>
+        <p role="status">
+          No AI questions passed the evidence check. Showing the standard ones.
+        </p>
       )}
     </section>
   );

@@ -13,6 +13,8 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
+import ClaimReview from "@/components/ClaimReview";
+import { REASONS, confirmed, editClaim } from "@/lib/review";
 import type {
   AnalysisReport,
   Claim,
@@ -33,10 +35,7 @@ interface WitnessDrawerProps {
   caseData: ForensicCase;
   report: AnalysisReport | null;
   onUpdateClaim: (claimId: string, patch: Partial<Claim>) => void;
-  onAddExtracted: (
-    res: ExtractStatementResponse,
-    report: AnalysisReport,
-  ) => void;
+  onAddExtracted: (res: ExtractStatementResponse) => void;
   pinMoveClaimId: string | null;
   onStartPinMove: (claimId: string) => void;
   onJumpToTime: (t: number) => void;
@@ -132,6 +131,8 @@ export default function WitnessDrawer({
     notes: string[];
   } | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [draft, setDraft] = useState<ExtractStatementResponse | null>(null);
+  const [accepted, setAccepted] = useState(false);
 
   const mcsSet = new Set(report?.maxsat.minimal_correction_set || []);
 
@@ -171,9 +172,11 @@ export default function WitnessDrawer({
     try {
       setTrace([]);
       setLastMeta(null);
+      setDraft(null);
+      setAccepted(false);
       const controller = new AbortController();
       pending.current = controller;
-      const { result: res, report: solved } = await extractStatementApi(
+      const res = await extractStatementApi(
         {
           caseData,
           authorName: authorName.trim() || "New Witness",
@@ -204,14 +207,15 @@ export default function WitnessDrawer({
         count: res.extracted_claims.length,
         notes: res.ambiguity_notes,
       });
-      onAddExtracted(res, solved);
-      setStatementText("");
-      setImageBase64(null);
-      setImageName(null);
+      setDraft(res);
     } catch (e) {
+      const stopped = pending.current?.signal;
+      if (stopped?.aborted) setTrace([]);
       setErrMsg(
-        pending.current?.signal.aborted
-          ? "Scene changed. Retry with the current evidence."
+        stopped?.aborted
+          ? stopped.reason === "cancelled"
+            ? null
+            : "Scene changed. Retry with the current evidence."
           : e instanceof Error
             ? e.message
             : "Extraction failed",
@@ -246,8 +250,10 @@ export default function WitnessDrawer({
 
       {/* Live Neuro-Symbolic Statement Composer */}
       {composerOpen && (
-        <div className="max-h-[80%] shrink-0 overflow-auto border-b border-slate-800 bg-slate-900/75 p-3 text-xs">
-          <nav className="intake-tabs">
+        <div
+          className={`${draft ? "flex-1" : "max-h-[80%] shrink-0"} overflow-auto border-b border-slate-800 bg-slate-900/75 p-3 text-xs`}
+        >
+          <nav className="intake-tabs" hidden={!!draft}>
             <button
               aria-pressed={!batch}
               disabled={extracting}
@@ -321,140 +327,160 @@ export default function WitnessDrawer({
             </div>
           ) : (
             <>
-              <div className="mb-2 flex items-center justify-between">
-                <select
-                  aria-label="Extraction provider"
-                  value={provider}
-                  onChange={(e) =>
-                    setProvider(
-                      e.target.value as
-                        "auto" | "openai" | "deepseek" | "offline",
-                    )
-                  }
-                  className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-xs text-slate-300"
-                >
-                  <option value="auto">
-                    Auto (gpt-6-luna → DeepSeek → Offline)
-                  </option>
-                  <option value="openai">
-                    OpenAI gpt-6-luna (Vision+JSON)
-                  </option>
-                  <option value="deepseek">Fast · DeepSeek Flash</option>
-                  <option value="offline">Offline Deterministic ($0)</option>
-                </select>
-              </div>
+              {/* The form steps aside while a statement is read and checked. */}
+              <div hidden={!!draft || extracting}>
+                <div className="mb-2 flex items-center justify-between">
+                  <select
+                    aria-label="Extraction provider"
+                    value={provider}
+                    onChange={(e) =>
+                      setProvider(
+                        e.target.value as
+                          "auto" | "openai" | "deepseek" | "offline",
+                      )
+                    }
+                    className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-xs text-slate-300"
+                  >
+                    <option value="auto">
+                      Auto (gpt-6-luna → DeepSeek → Offline)
+                    </option>
+                    <option value="openai">
+                      OpenAI gpt-6-luna (Vision+JSON)
+                    </option>
+                    <option value="deepseek">Fast · DeepSeek Flash</option>
+                    <option value="offline">Offline Deterministic ($0)</option>
+                  </select>
+                </div>
 
-              <div className="mb-2 grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={authorName}
-                  onChange={(e) => setAuthorName(e.target.value)}
-                  placeholder="Witness Name"
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                <div className="mb-2 grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={authorName}
+                    onChange={(e) => setAuthorName(e.target.value)}
+                    placeholder="Witness Name"
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                  <select
+                    value={sourceType}
+                    onChange={(e) =>
+                      setSourceType(
+                        e.target.value as "witness" | "suspect" | "sensor",
+                      )
+                    }
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+                  >
+                    <option value="witness">Eyewitness</option>
+                    <option value="suspect">Suspect Alibi</option>
+                    <option value="sensor">Hard Sensor / GPS</option>
+                  </select>
+                </div>
+
+                <textarea
+                  rows={3}
+                  maxLength={MAX_STATEMENT_CHARS}
+                  value={statementText}
+                  onChange={(e) => setStatementText(e.target.value)}
+                  placeholder="Type a plain-English witness statement mentioning landmarks & times..."
+                  className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
                 />
-                <select
-                  value={sourceType}
-                  onChange={(e) =>
-                    setSourceType(
-                      e.target.value as "witness" | "suspect" | "sensor",
-                    )
-                  }
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
-                >
-                  <option value="witness">Eyewitness</option>
-                  <option value="suspect">Suspect Alibi</option>
-                  <option value="sensor">Hard Sensor / GPS</option>
-                </select>
-              </div>
 
-              <textarea
-                rows={3}
-                maxLength={MAX_STATEMENT_CHARS}
-                value={statementText}
-                onChange={(e) => setStatementText(e.target.value)}
-                placeholder="Type a plain-English witness statement mentioning landmarks & times..."
-                className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-              />
-
-              <div className="mb-2 flex items-center gap-2">
-                <button
-                  className="studio-btn"
-                  title="Uses browser speech recognition, which may send audio online"
-                  onClick={() =>
-                    dictate(
-                      (text) => setStatementText((prev) => prev + " " + text),
-                      () =>
-                        setErrMsg(
-                          "Speech unavailable. Enter the statement as text.",
-                        ),
-                    )
-                  }
-                >
-                  Dictate
-                </button>
-              </div>
-              {/* Sample prompts */}
-              {caseData.suggested_live_prompts.length > 0 && (
-                <div className="mb-2 space-y-1">
-                  <div className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                    Sample statements
+                <div className="mb-2 flex items-center gap-2">
+                  <button
+                    className="studio-btn"
+                    title="Uses browser speech recognition, which may send audio online"
+                    onClick={() =>
+                      dictate(
+                        (text) => setStatementText((prev) => prev + " " + text),
+                        () =>
+                          setErrMsg(
+                            "Speech unavailable. Enter the statement as text.",
+                          ),
+                      )
+                    }
+                  >
+                    Dictate
+                  </button>
+                </div>
+                {/* Sample prompts */}
+                {caseData.suggested_live_prompts.length > 0 && (
+                  <div className="mb-2 space-y-1">
+                    <div className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                      Sample statements
+                    </div>
+                    {caseData.suggested_live_prompts.map((p, i) => (
+                      <button
+                        key={i}
+                        onClick={() => setStatementText(p)}
+                        className="line-clamp-2 w-full rounded border border-slate-800 bg-slate-950/80 px-2 py-1 text-left text-xs text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
+                      >
+                        &ldquo;{p}&rdquo;
+                      </button>
+                    ))}
                   </div>
-                  {caseData.suggested_live_prompts.map((p, i) => (
-                    <button
-                      key={i}
-                      onClick={() => setStatementText(p)}
-                      className="block w-full truncate rounded border border-slate-800 bg-slate-950/80 px-2 py-1 text-left text-xs text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
-                    >
-                      &ldquo;{p}&rdquo;
-                    </button>
-                  ))}
+                )}
+
+                {/* Optional Vision Photo Upload (gpt-6-luna) + Submit */}
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300 hover:border-cyan-500/50">
+                    {imageName ? (
+                      <Camera className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 text-slate-400" />
+                    )}
+                    <span className="max-w-[130px] truncate">
+                      {imageName ? imageName : "Note Photo (Vision)"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFileUpload}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <button
+                    onClick={handleExtract}
+                    disabled={
+                      extracting ||
+                      !!draft ||
+                      (!statementText.trim() && !imageBase64)
+                    }
+                    className="rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow-[0_0_12px_rgba(6,182,212,0.35)] transition hover:bg-cyan-400 disabled:opacity-45"
+                  >
+                    {extracting ? "Reading…" : "Read statement"}
+                  </button>
+                </div>
+              </div>
+              {extracting && (
+                <div className="reading-now">
+                  <p>{statementText.trim() || imageName}</p>
+                  <button
+                    className="studio-btn"
+                    onClick={() => pending.current?.abort("cancelled")}
+                  >
+                    Cancel
+                  </button>
                 </div>
               )}
-
-              {/* Optional Vision Photo Upload (gpt-6-luna) + Submit */}
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300 hover:border-cyan-500/50">
-                  {imageName ? (
-                    <Camera className="h-3.5 w-3.5 text-emerald-400" />
-                  ) : (
-                    <Upload className="h-3.5 w-3.5 text-slate-400" />
-                  )}
-                  <span className="max-w-[130px] truncate">
-                    {imageName ? imageName : "Note Photo (Vision)"}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                </label>
-
-                <button
-                  onClick={handleExtract}
-                  disabled={
-                    extracting || (!statementText.trim() && !imageBase64)
-                  }
-                  className="rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow-[0_0_12px_rgba(6,182,212,0.35)] transition hover:bg-cyan-400 disabled:opacity-45"
-                >
-                  {extracting ? "Extracting & Solving..." : "Extract & Verify"}
-                </button>
-              </div>
-
               {(extracting || trace.length > 0) && (
                 <ol className="trace" role="status">
                   {[
-                    "Intake / OCR",
-                    "Scene Catalog Grounding",
-                    "3D Raycast & Viewshed",
-                    "Z3 SMT/MaxSAT",
+                    "Statement received",
+                    "AI reads people, places and times",
+                    "You check what it understood",
                   ].map((title, i) => {
                     const event = trace[i],
                       next = trace[i + 1];
                     return (
                       <li
                         key={title}
-                        className={next ? "done" : event ? "running" : ""}
+                        className={
+                          next || (event && accepted)
+                            ? "done"
+                            : event
+                              ? "running"
+                              : ""
+                        }
                       >
                         <strong>
                           {i + 1}. {title}
@@ -472,17 +498,45 @@ export default function WitnessDrawer({
                       </li>
                     );
                   })}
-                  {trace[4] && (
-                    <li className="good">
-                      {trace[4].detail} · {trace[4].ms} ms total
-                    </li>
-                  )}
+                  <li
+                    className={!accepted ? "" : analyzing ? "running" : "done"}
+                  >
+                    <strong>4. Ray tests and Z3 check the claims</strong>
+                    {accepted && !analyzing && report && (
+                      <small>
+                        {report.total_claims_evaluated} claims tested ·{" "}
+                        {report.maxsat.minimal_correction_set.length} to review
+                        · {report.solver_runtime_ms} ms
+                      </small>
+                    )}
+                  </li>
                 </ol>
               )}
-              {lastMeta && (
+              {draft && (
+                <ClaimReview
+                  key={draft.document.id}
+                  caseData={caseData}
+                  result={draft}
+                  onDiscard={() => {
+                    setDraft(null);
+                    setTrace([]);
+                    setLastMeta(null);
+                  }}
+                  onConfirm={(claims) => {
+                    onAddExtracted(confirmed(draft, claims));
+                    setAccepted(true);
+                    setComposerOpen(false);
+                    setDraft(null);
+                    setStatementText("");
+                    setImageBase64(null);
+                    setImageName(null);
+                  }}
+                />
+              )}
+              {lastMeta && !draft && (
                 <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-2 font-mono text-xs text-emerald-200">
                   <div>
-                    Extracted {lastMeta.count} claim(s) via{" "}
+                    Read {lastMeta.count} claim(s) with{" "}
                     {lastMeta.provider.replaceAll("_", " ")} ·{" "}
                     <strong>{lastMeta.model}</strong> ({lastMeta.latency}ms ·
                     est. ${lastMeta.cost.toFixed(5)})
@@ -500,7 +554,17 @@ export default function WitnessDrawer({
       )}
 
       {/* Scrollable Witness & Claim Cards */}
-      <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+      <div
+        className="flex-1 space-y-2.5 overflow-y-auto p-3"
+        hidden={composerOpen && !!draft}
+      >
+        {accepted && (
+          <p className="outcome" role="status">
+            {analyzing || !report
+              ? "Checking the claims you confirmed…"
+              : `${report.total_claims_evaluated} claims tested · ${report.maxsat.minimal_correction_set.length} to review · ${report.solver_runtime_ms} ms`}
+          </p>
+        )}
         {caseData.claims.map((claim) => {
           const doc = caseData.documents.find((d) => d.id === claim.source_id);
           const isContradicted = mcsSet.has(claim.id);
@@ -579,7 +643,9 @@ export default function WitnessDrawer({
                     {claim.quote_verified && (
                       <span className="flex items-center gap-0.5 text-emerald-400">
                         <CheckCircle2 className="h-2.5 w-2.5" />
-                        Verbatim Verified
+                        {claim.quote_source === "transcription"
+                          ? "In AI photo reading"
+                          : "Quote found"}
                       </span>
                     )}
                   </div>
@@ -587,7 +653,22 @@ export default function WitnessDrawer({
                 </div>
               )}
 
-              {claim.claim_type === "observation" && (
+              {claim.untested_reason && (
+                <div className="untested">
+                  <span>Not tested · {REASONS[claim.untested_reason]}</span>
+                  <button
+                    onClick={() =>
+                      onUpdateClaim(
+                        claim.id,
+                        editClaim(caseData, claim, { untested_reason: "" }),
+                      )
+                    }
+                  >
+                    Test anyway
+                  </button>
+                </div>
+              )}
+              {claim.claim_type === "observation" && !claim.untested_reason && (
                 <div className="space-y-2 my-2">
                   <label>
                     Test{" "}

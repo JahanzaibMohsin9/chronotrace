@@ -76,17 +76,16 @@ export default function Welcome({
           Test witness statements against the physics of the scene.
         </h2>
         <p id="welcome-body">
-          ChronoTrace rebuilds an incident in 3D and proves which statements
-          cannot all be true: who could not have seen what they describe, and
-          who could not have reached a place in time. AI turns new statements
-          into claims. The solver, not the AI, decides.
+          ChronoTrace rebuilds an incident in 3D and shows which statements
+          cannot all be true in that scene. AI reads a statement, you confirm
+          what it understood, and geometry and the Z3 solver do the checking.
         </p>
         <ul>
           <li>
-            <b>Sightlines</b> traced through buildings and passing vehicles
+            <b>Ray tests</b> find views blocked by buildings and vehicles
           </li>
           <li>
-            <b>Travel times</b> checked against walkable routes with Z3
+            <b>Z3</b> checks travel times and finds the fewest claims to review
           </li>
           <li>
             <b>Every finding</b> links back to the quote and the measurement

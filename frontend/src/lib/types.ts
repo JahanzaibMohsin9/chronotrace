@@ -98,6 +98,17 @@ export interface Claim {
   max_speed_override_mps?: number | null;
   verbatim_quote: string;
   quote_verified: boolean;
+  quote_source: "statement" | "transcription";
+  /** Empty when the claim is tested. Otherwise it is recorded only. */
+  untested_reason:
+    | ""
+    | "negated"
+    | "direction"
+    | "hearsay"
+    | "not_named"
+    | "no_time"
+    | "outside_case"
+    | "quote_missing";
   quote_span?: [number, number] | null;
   ambiguity_notes: string[];
   confidence: number;
@@ -214,7 +225,7 @@ export interface SourceCredibility {
   total_claims: number;
   contradicted_claims: number;
   in_minimal_correction_set: boolean;
-  reliability_score: number;
+  retained_pct: number;
 }
 
 export interface MaxSATResult {
@@ -236,6 +247,7 @@ export interface Brief {
   id: string;
   fact: string;
   questions: [string, string];
+  basis: string[];
   provider: string;
 }
 export interface AnalysisReport {
@@ -288,7 +300,25 @@ export interface BenchmarkCaseResult {
   detail: string;
 }
 
+export interface ExtractionScore {
+  model: string;
+  statements: number;
+  statements_correct: number;
+  claims_expected: number;
+  claims_found: number;
+  claims_correct: number;
+  untested_expected: number;
+  untested_correct: number;
+  wrongly_tested: number;
+  quotes_verified: number;
+}
+
 export interface BenchmarkSuiteReport {
+  extraction_evaluation: {
+    recorded_on: string;
+    note: string;
+    scores: ExtractionScore[];
+  } | null;
   control_count: number;
   extraction_passed: number;
   extraction_total: number;

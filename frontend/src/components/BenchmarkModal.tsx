@@ -144,8 +144,7 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
                 Verification benchmark
               </h2>
               <p className="hidden sm:block text-xs text-slate-400">
-                Geometry, travel constraints, sensor checks and offline
-                extraction
+                Geometry, travel times, sensor checks and statement reading
               </p>
             </div>
           </div>
@@ -225,9 +224,44 @@ export default function BenchmarkModal({ onClose }: BenchmarkModalProps) {
               </div>
 
               <p className="text-sm mb-3">
-                {data.control_count} negative controls · Offline claim
-                extraction {data.extraction_passed}/{data.extraction_total}
+                {data.control_count} consistent control scenes · Offline parser
+                fixtures {data.extraction_passed}/{data.extraction_total}
               </p>
+              {data.extraction_evaluation && (
+                <section className="reading">
+                  <h3>How well does the AI read statements?</h3>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Reader</th>
+                        <th>Statements fully correct</th>
+                        <th>Claims correct</th>
+                        <th>Wrongly tested</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.extraction_evaluation.scores.map((s) => (
+                        <tr key={s.model}>
+                          <td>{s.model}</td>
+                          <td>
+                            {s.statements_correct}/{s.statements}
+                          </td>
+                          <td>
+                            {s.claims_correct}/{s.claims_expected}
+                          </td>
+                          <td>{s.wrongly_tested}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p>
+                    Recorded {data.extraction_evaluation.recorded_on}.{" "}
+                    {data.extraction_evaluation.note} “Wrongly tested” counts
+                    words such as “I did not see it” that were tested as if they
+                    were a sighting.
+                  </p>
+                </section>
+              )}
               <div className="mb-3 flex flex-wrap gap-1.5">
                 {["all", ...new Set(data.results.map((r) => r.category))]
                   .map((val) => {

@@ -1,5 +1,6 @@
 import type { ForensicCase, AnalysisReport } from "./types";
 import { formatCaseTime } from "./api";
+import { REASONS } from "./review";
 
 export type Views = Array<{ title: string; time: number; image: string }>;
 export function exhibit(
@@ -110,19 +111,22 @@ export function exhibit(
     if (q.verbatim_quote) add("mark", q.verbatim_quote, add("blockquote"));
     const p = r.optical_proofs.find((p) => p.claim_id === q.id);
     if (p) add("p", p.measurement + " " + p.explanation);
+    if (q.untested_reason)
+      add("p", "Recorded, not tested: " + REASONS[q.untested_reason] + ".");
   }
-  add("h2", "Weighted MaxSAT");
+  add("h2", "Smallest set of claims to review");
   add("p", r.maxsat.summary);
   const table = add("table");
   const tr = add("tr", "", table);
-  for (const h of ["Source", "Claims", "Flagged", "Retained"]) add("th", h, tr);
+  for (const h of ["Source", "Claims tested", "To review", "Kept"])
+    add("th", h, tr);
   for (const s of r.maxsat.source_credibility) {
     const row = add("tr", "", table);
     for (const x of [
       s.source_name,
       s.total_claims,
       s.contradicted_claims,
-      s.reliability_score + "%",
+      s.retained_pct + "%",
     ])
       add("td", String(x), row);
   }

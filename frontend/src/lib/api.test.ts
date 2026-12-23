@@ -71,7 +71,7 @@ describe("extractStatementApi", () => {
     const lines = [
       { stage: 1, at: "a", ms: 1, detail: "100 characters" },
       { stage: 2, at: "b", ms: 2, detail: "grounded" },
-      { stage: 5, at: "c", ms: 3, detail: "solved", result: { ok: 1 }, report: { ok: 2 } },
+      { stage: 3, at: "c", ms: 3, detail: "1 extracted", result: { ok: 1 } },
     ].map((l) => JSON.stringify(l) + "\n");
     const all = lines.join("");
     // Split mid-line to check buffering.
@@ -79,8 +79,11 @@ describe("extractStatementApi", () => {
     vi.stubGlobal("fetch", vi.fn(async () => stream(chunks)));
     const stages: Stage[] = [];
     const out = await extractStatementApi(params, (s) => stages.push(s), new AbortController().signal);
-    expect(stages.map((s) => s.stage)).toEqual([1, 2, 5]);
-    expect(out).toEqual({ result: { ok: 1 }, report: { ok: 2 } });
+    expect(stages.map((s) => s.stage)).toEqual([1, 2, 3]);
+    expect(out).toEqual({ ok: 1 });
+    // The studio asks for claims only, so a person can check them first.
+    const [, init] = vi.mocked(fetch).mock.calls[0];
+    expect(JSON.parse(String(init?.body)).review).toBe(true);
   });
 
   it("surfaces a server-side failure line", async () => {

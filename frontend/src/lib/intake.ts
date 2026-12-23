@@ -66,6 +66,8 @@ export function ingestLog(c: ForensicCase, raw: string) {
       source_id: id,
       landmark_id: landmark,
       claim_type: "presence",
+      quote_source: "statement",
+      untested_reason: "",
       enabled: true,
       is_hard_evidence: true,
       t_center_sec: t,
