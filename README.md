@@ -19,7 +19,13 @@ Test witness statements against the physics of the scene. ChronoTrace rebuilds a
 
 Eyewitness misidentification played a role in about 69% of the US wrongful convictions later overturned by DNA evidence ([Innocence Project](https://innocenceproject.org/eyewitness-identification-reform/)). Honest witnesses still misjudge what they could see, where they stood and when. Checking that by hand means site visits, scale drawings and stopwatch arithmetic, and it rarely happens before a statement is relied on.
 
-ChronoTrace gives investigators, defence teams and journalists that check in minutes. It reads a statement, places each claim in space and time, and tests it against the scene. Each finding names the wall or vehicle in the way, the distance and the seconds that do not add up. AI reads the statement, a person confirms what it understood, and only then do geometry and the solver test it. The AI never decides what conflicts. Every quote is checked against the original text, and a claim whose quote is not there is not tested.
+ChronoTrace gives investigators, defence teams and journalists that check in minutes. It reads a statement, places each claim in space and time, and tests it against the scene. Each finding names the wall or vehicle in the way, the distance and the seconds that do not add up. AI reads, a person confirms, and geometry and the solver decide what conflicts.
+
+### How AI powers ChronoTrace
+
+- **It reads messy human language.** GPT-6 Luna turns a statement or photo into structured claims about who, where and when. On 48 labelled text statements, including denials, hearsay and hidden instructions, it reads **47 fully correctly** and DeepSeek Flash reads 46. The rule-based offline parser reads 38, so AI adds **19 percentage points**. [See the results](#how-well-does-the-ai-read-statements).
+- **Every claim is grounded and confirmed.** Quotes from typed statements are checked against the original text, and a claim with an invented quote is held back from the Z3 proof and the ray tests. Quotes read from a photo are labelled as the AI's transcription. A person confirms or corrects every claim before anything is tested.
+- **It prepares the cross-examination.** Opt-in AI Counsel writes two neutral questions per finding, each tied to a measured fact. Code drops any question with a number or name that is not in the evidence.
 
 | Through the witness's eyes | A truck crosses the sightline |
 | --- | --- |
@@ -120,7 +126,9 @@ flowchart LR
 | DeepSeek Flash (first fallback) | 46 / 48 | 49 / 49 | 1 |
 | Offline parser (no keys) | 38 / 48 | 40 / 49 | 1 |
 
-Recorded on 23 December 2026. A statement counts only when every claim, person, place, time and reason is right and nothing is added. The statements and labels were written for this project, so this shows how known difficulties are handled, not accuracy on real testimony. Model answers vary between runs: GPT-6 Luna scored 48 on an earlier run. In that run DeepSeek turned two unnamed strangers into a named suspect. That led to the rule that nobody is tested unless the statement names them, and the scores above include it. Mistakes that remain are the reason a person confirms every claim.
+Recorded on 23 December 2026. Scoring is strict: a statement counts only when every claim, person, place, time and reason is right and nothing is added. We wrote and labelled the set to cover both plain sightings and the cases that most often trip up a reader. It measures those cases, not real-world testimony.
+
+The test also improved the product. In an earlier run, where GPT-6 Luna scored 48, DeepSeek turned two unnamed strangers into a named suspect. ChronoTrace now tests nobody the statement does not name, and the scores above include that rule. Model answers vary between runs, and the confirm step catches what remains.
 
 The labels are in [statements.json](backend/app/evaluation/statements.json). Rerun with `.\.venv\Scripts\python.exe -m scripts.evaluate_extraction offline openai deepseek` in `backend`. The two AI readers cost about five US cents in total.
 
@@ -133,7 +141,7 @@ The labels are in [statements.json](backend/app/evaluation/statements.json). Rer
 | False positives among consistent controls | 0 / 19 (0.0%) |
 | Offline extraction fixtures | 5 / 5 |
 
-Open **Benchmark** or call `GET /api/benchmark`. The suite includes all 17 Times Square and 56 Shibuya buildings, an extruded floorplan and a three-stop schedule where every pair fits but the joint constraints fail. The five extraction fixtures check scene IDs, timing, uncertainty and quote provenance. These curated scenes measure regression behavior only.
+Open **Benchmark** or call `GET /api/benchmark`. The suite includes all 17 Times Square and 56 Shibuya buildings, an extruded floorplan and a three-stop schedule where every pair fits but the joint constraints fail. The five extraction fixtures check scene IDs, timing, uncertainty and quote provenance. These curated scenes guard against regressions.
 
 ![The benchmark panel with 54 of 54 scenarios passing](docs/screenshots/benchmark.jpg)
 
@@ -152,9 +160,15 @@ Run `.\.venv\Scripts\python.exe -m pytest` in `backend`. In `frontend`, run `npm
 
 - **Evidence**. All incidents are fictional. Conclusions depend on the supplied map, positions and uncertainty. Weighted MaxSAT gives one correction set. It is a starting point for review, not a finding that someone lied. The share of claims kept per source does not measure truthfulness or establish guilt. Review original quotes, alternative explanations and the underlying data.
 - **Privacy**. Auto uses configured providers and falls back to the scene catalog. Select Offline for local typed statements. Online extraction can send statements, images and scene context to providers. Browser dictation may use a remote service. AI Counsel is opt-in. It writes two questions for a finding, each tied to one measured fact shown beneath it. A question is dropped if it uses a number or name that is not in the evidence, loaded wording, or terms a witness could not answer. It cannot change facts or verdicts, and the standard questions remain on failure.
+
+<details>
+<summary>Model assumptions & responsible AI boundaries</summary>
+
 - **Sensors**. CCTV uses a circular cone. Detail thresholds are 5 arcminutes for plate characters and 20 for faces, doubled at night. Sound assumes 343 m/s, free-field spreading and configurable loss per static barrier. A passing vehicle is flagged only if the view never opens inside the claim window.
 - **Travel**. The planar eight-neighbor model smooths A* paths and accounts for landmark radii. Grid estimates may differ near corners. The overlay includes the smoothed midpoint for a pair and samples the ordered itinerary for a chain. Vertical travel between floors is outside the model. GPU viewsheds and intake’s radial preview illustrate visibility. The solver uses the individual ray tests.
 - **Maps**. Cached building and road extracts come from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL](https://opendatacommons.org/licenses/odbl/). Custom lookup uses Nominatim, Overpass and a map API fallback. Heights can be estimated from levels or default to 12 m. Single ways omit courtyard holes and complex relations. Review scale and openings before using a traced plan.
+
+</details>
 
 ## Hosting
 
